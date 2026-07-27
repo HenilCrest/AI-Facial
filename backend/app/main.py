@@ -4,10 +4,18 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from sqlalchemy import text
 
+from app.core.config import get_settings
+from app.core.exceptions import register_exception_handlers
+from app.core.health import router as health_router
+from app.core.logging import configure_logging
+from app.core.middleware import register_middleware
 from app.db.session import engine
+
+settings = get_settings()
+configure_logging(settings.log_level)
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +33,37 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="AI Facial Analysis Platform API", lifespan=lifespan)
+# Tags declared up front (TASK-3.11) so Swagger UI groups endpoints
+# consistently as each module's router is added in later phases.
+OPENAPI_TAGS = [
+    {"name": "Health", "description": "Operational health/readiness checks."},
+    {"name": "Questionnaire", "description": "Branching onboarding questionnaire."},
+    {"name": "Upload", "description": "Facial photo upload and validation."},
+    {"name": "Analysis", "description": "Computer-vision + AI facial analysis pipeline."},
+    {"name": "Payment", "description": "Stripe checkout and payment status."},
+    {"name": "Report", "description": "Report retrieval and PDF download."},
+    {"name": "User", "description": "Identity/session and dashboard scoping."},
+]
+
+app = FastAPI(
+    title="AI Facial Analysis Platform API",
+    version="0.1.0",
+    lifespan=lifespan,
+    openapi_tags=OPENAPI_TAGS,
+)
+
+register_middleware(app, settings)
+register_exception_handlers(app)
+
+# Domain module routers (Phases 5-11) attach here, e.g.:
+#   api_v1_router.include_router(questionnaire_router)
+# per API_SPEC.md §15's /api/v1 versioning requirement.
+api_v1_router = APIRouter(prefix="/api/v1")
+app.include_router(api_v1_router)
+
+# Deliberately unversioned — an ops/deployment endpoint, not a domain
+# resource under the API_SPEC.md §15 contract.
+app.include_router(health_router)
 
 
 @app.get("/")

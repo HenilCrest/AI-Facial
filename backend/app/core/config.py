@@ -1,4 +1,62 @@
 """Application configuration loader (environment variables).
 
-Placeholder — implemented in TASK-3.1. No business logic yet.
+Centralized, typed settings (TASK-3.1) covering every variable in
+`.env.example` (`ARCHITECTURE.md` §9/§11) plus the operational knobs later
+Phase 3 tasks need (log level, CORS origins, rate-limit thresholds).
 """
+
+from functools import lru_cache
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed, app-wide configuration loaded once from the environment."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # Required now: DATABASE_URL backs the already-built database layer
+    # (TASK-2.1); SESSION_SECRET signs the session primitives this same
+    # phase introduces (TASK-3.7).
+    database_url: str
+    session_secret: str
+
+    # Represented per the `.env.example` contract, but their owning phases
+    # (Payment: Phase 9, AI layer: Phase 8) haven't been built yet and their
+    # external credentials aren't provisioned (Open Items #2/#8) — so these
+    # stay optional rather than failing startup today.
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    llm_runtime_url: str | None = None
+
+    # Logging (TASK-3.2).
+    log_level: str = "INFO"
+
+    # CORS (TASK-3.9) — comma-separated list of allowed frontend origins.
+    cors_allowed_origins: list[str] = ["http://localhost:3000"]
+
+    # Rate limiting (TASK-3.8). Conservative defaults per `ARCHITECTURE.md`
+    # §9; exact thresholds are unconfirmed (`API_SPEC.md` §16 item 3) and
+    # tunable here without a code change.
+    rate_limit_analysis_max_requests: int = 5
+    rate_limit_analysis_window_seconds: int = 60
+    rate_limit_checkout_max_requests: int = 10
+    rate_limit_checkout_window_seconds: int = 60
+
+    # File storage (TASK-3.4) — local filesystem root used by the default
+    # storage backend while Open Item #3 remains unresolved.
+    local_storage_root: str = "var/storage"
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the process-wide `Settings` singleton (constructed once, cached)."""
+    return Settings()  # type: ignore[call-arg]
