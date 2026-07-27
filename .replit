@@ -1,0 +1,18 @@
+# Runs the FastAPI backend (ARCHITECTURE.md §4.2) and the Next.js frontend
+# (ARCHITECTURE.md §4.1) as two processes within a single Replit project
+# (ARCHITECTURE.md §11 deployment diagram). Full production configuration
+# (process supervision, WSGI/ASGI hardening, LLM runtime sizing) is deferred
+# to TASK-13.x — this is the Phase 1 bootable skeleton only.
+run = "sh -c 'cd backend && uvicorn app.main:app --host 0.0.0.0 --port 8000 & cd frontend && npm run dev -- -p 3000'"
+entrypoint = "backend/app/main.py"
+
+[nix]
+channel = "stable-24_05"
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[[ports]]
+localPort = 8000
+externalPort = 8000
