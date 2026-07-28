@@ -1,2 +1,10 @@
-// Shared page container layout component.
-// Placeholder — implemented in TASK-4.4. No business logic yet.
+// Shared page container layout component (TASK-4.6).
+import type { ReactNode } from "react";
+
+export interface PageContainerProps {
+  children: ReactNode;
+}
+
+export function PageContainer({ children }: PageContainerProps) {
+  return <main className="page-container">{children}</main>;
+}

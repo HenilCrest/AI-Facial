@@ -1,2 +1,16 @@
-// EmptyState UI primitive component.
-// Placeholder — implemented in TASK-4.2/TASK-4.7. No business logic yet.
+// EmptyState UI primitive (TASK-4.7) — used by list/collection views (e.g. dashboard).
+import type { ReactNode } from "react";
+
+export interface EmptyStateProps {
+  message: string;
+  action?: ReactNode;
+}
+
+export function EmptyState({ message, action }: EmptyStateProps) {
+  return (
+    <div className="ui-empty-state">
+      <p>{message}</p>
+      {action}
+    </div>
+  );
+}
