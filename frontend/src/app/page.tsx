@@ -6,7 +6,7 @@ import { FaceWireframe } from "@/components/marketing/FaceWireframe";
 
 const STEPS = [
   {
-    title: "Answer 23 questions",
+    title: "Answer a few questions",
     body: "A short, branching questionnaire personalizes the context behind your features.",
   },
   {

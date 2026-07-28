@@ -945,3 +945,65 @@ body:has(.hero) .page-container {
   margin: 0;
   line-height: 1.6;
 }
+
+/* ---------- Questionnaire ---------- */
+
+.questionnaire-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  max-width: 640px;
+}
+
+.questionnaire-form__step-label {
+  font-size: var(--font-size-sm);
+  color: var(--color-slate);
+  margin: 0;
+}
+
+.questionnaire-form__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+}
+
+.questionnaire-step {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.questionnaire-step__text {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-ink);
+  padding: 0;
+  margin: 0 0 var(--spacing-md);
+}
+
+.questionnaire-step__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.questionnaire-step__hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-slate);
+  margin: 0 0 var(--spacing-sm);
+}
+
+.questionnaire-step__textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.questionnaire-step__char-count {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--color-slate);
+  text-align: right;
+  margin-top: var(--spacing-xs);
+}

@@ -22,10 +22,10 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-// The authentication mechanism is unresolved (Open Item #1, TASK-5.1 checkpoint).
-// `credentials: "include"` covers a backend-issued session cookie unconditionally;
-// `setAuthToken` lets a bearer-token mechanism be layered in later without
-// touching every call site.
+// TASK-5.1 resolved Open Item #1 as a fully anonymous, cookie-based session.
+// `credentials: "include"` sends the backend-issued httpOnly session cookie on
+// every request; `setAuthToken` exists for the `Authorization: Bearer` path
+// API_SPEC.md §4 documents as an equivalent, without touching every call site.
 let authToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {

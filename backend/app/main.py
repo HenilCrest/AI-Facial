@@ -13,6 +13,7 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.middleware import register_middleware
 from app.db.session import engine
+from app.modules.questionnaire.router import router as questionnaire_router
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -55,10 +56,10 @@ app = FastAPI(
 register_middleware(app, settings)
 register_exception_handlers(app)
 
-# Domain module routers (Phases 5-11) attach here, e.g.:
-#   api_v1_router.include_router(questionnaire_router)
-# per API_SPEC.md §15's /api/v1 versioning requirement.
+# Domain module routers (Phases 5-11) attach here, per API_SPEC.md §15's
+# /api/v1 versioning requirement.
 api_v1_router = APIRouter(prefix="/api/v1")
+api_v1_router.include_router(questionnaire_router)
 app.include_router(api_v1_router)
 
 # Deliberately unversioned — an ops/deployment endpoint, not a domain
