@@ -37,3 +37,7 @@ Thumbs.db
 coverage/
 .pytest_cache/
 .mypy_cache/
+
+# Local file storage (uploaded images, generated PDFs) — never committed,
+# per CLAUDE.md §14 (facial photos are sensitive data, never version-controlled).
+backend/var/

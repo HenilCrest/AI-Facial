@@ -44,9 +44,22 @@ class Settings(BaseSettings):
     rate_limit_checkout_max_requests: int = 10
     rate_limit_checkout_window_seconds: int = 60
 
-    # File storage (TASK-3.4) — local filesystem root used by the default
-    # storage backend while Open Item #3 remains unresolved.
+    # File storage (TASK-3.4) — local filesystem root used as the fallback
+    # storage backend when Cloudflare R2 isn't configured (e.g. local dev).
     local_storage_root: str = "var/storage"
+
+    # Cloudflare R2 object storage (Open Item #3, resolved: R2 chosen over
+    # Replit-native storage for its free tier and private-by-default access
+    # model). One R2 API token's credentials are shared across buckets;
+    # each module gets its own bucket (images now, reports in Phase 10) so
+    # the two kinds of files can't collide and can be managed/cleared
+    # independently. See `core/storage/factory.py`. All optional so local
+    # dev/tests work without a real R2 account provisioned.
+    r2_account_id: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_images_bucket_name: str | None = None
+    r2_reports_bucket_name: str | None = None
 
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod

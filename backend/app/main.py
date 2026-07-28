@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import register_middleware
 from app.db.session import engine
 from app.modules.questionnaire.router import router as questionnaire_router
+from app.modules.upload.router import router as upload_router
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -60,6 +61,7 @@ register_exception_handlers(app)
 # /api/v1 versioning requirement.
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(questionnaire_router)
+api_v1_router.include_router(upload_router)
 app.include_router(api_v1_router)
 
 # Deliberately unversioned — an ops/deployment endpoint, not a domain
