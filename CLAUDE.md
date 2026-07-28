@@ -52,12 +52,9 @@ Documentation authority is **not** a flat list — one real conflict exists in t
 
 **On conflict:** always follow the higher-priority document. **On silence** (a genuine gap none of the documents fill): do not invent an answer — see §18 and the Open Items table in §19.
 
-### 3.3 A document that doesn't exist
+### 3.3 A document that used to not exist
 
-`CODING_STANDARDS.md` is referenced by the original planning brief for this file and by `TASKS.md` §0 as an expected input, but **it does not exist** among the project's finalized documents. Do not fabricate one implicitly by inventing "standards" and treating them as settled. Until it's supplied:
-- Follow the conventions already embedded in `ARCHITECTURE.md` (modular monolith, module boundaries, structured JSON contract) and `DATABASE.md`/`API_SPEC.md` (naming, envelope conventions).
-- Flag any coding-standards-level ambiguity you hit (e.g., import ordering, docstring format) as a question rather than silently establishing precedent.
-- Surface this gap again if you're asked to plan Phase 3 work — `TASKS.md` explicitly recommends resolving it before then.
+**Update (discovered 2026-07-28, during Phase 8 work):** `CODING_STANDARDS.md` now exists in `docs/` (status: "Approved — applies to all Phase 1 (MVP) implementation and all Phase 2 additions"). The rest of this section described its prior absence — that gap is closed. Treat `CODING_STANDARDS.md` as authoritative for coding-standards-level questions (import ordering, docstring format, naming, file layout) ahead of inferring conventions from `ARCHITECTURE.md`/`DATABASE.md`/`API_SPEC.md`, which remain the source for structural/architectural questions, not style ones.
 
 ---
 
@@ -139,13 +136,13 @@ If a task requires touching a schema, endpoint, or module boundary that `DATABAS
 | Build order, phase dependencies, checkpoint/open items | `TASKS.md` |
 | What/how to test, coverage expectations, risk tiers | `TESTING_PLAN.md` |
 | Original client conversation, verbatim context | `CLIENT_DISCUSSION_QA` |
-| Coding style / conventions | **Does not exist yet** — see §3.3. Infer from `ARCHITECTURE.md`/`DATABASE.md`/`API_SPEC.md` conventions; flag genuine ambiguity. |
+| Coding style / conventions | `CODING_STANDARDS.md` — see §3.3 (exists as of 2026-07-28). |
 
 ---
 
 ## 9. Coding Expectations
 
-Full detail belongs in `CODING_STANDARDS.md` once it exists (§3.3). Until then, hold this bar:
+Full detail lives in `CODING_STANDARDS.md` (§3.3). This is the summary bar to hold yourself to:
 
 - **Readable, intention-revealing code** — a name like `is_unlocked` or `provider_checkout_session_id` (already used in `DATABASE.md`) should be your model for naming; prefer explicit over clever.
 - **Naming consistency** with what the docs already use: snake_case for JSON fields and DB columns (`API_SPEC.md` §2), plural nouns for resources.
@@ -276,7 +273,7 @@ A feature is complete only when:
 - **Never bypass the modular monolith architecture** in `ARCHITECTURE.md` by introducing microservices, a second backend process, or ad hoc cross-module calls that skip the defined boundaries.
 - **Never modify an `/api/v1` endpoint's shape** without checking `API_SPEC.md` — and never make a breaking change to an existing `/api/v1` response in place (new version, per §15 of that document, is the only path for that).
 - **Never change the database schema** without checking `DATABASE.md` — and never add a standalone `Report`-content table or a standalone `Questionnaire`-definition table; both were deliberately rejected (`DATABASE.md` §12).
-- **Never ignore coding standards** once `CODING_STANDARDS.md` exists; until then, never invent and silently enforce your own as if they were settled (§3.3).
+- **Never ignore `CODING_STANDARDS.md`** (§3.3) — it exists and is approved; don't invent or silently enforce a different convention.
 - **Never implement Phase 2 features** (admin edit/review, chat assistant, hairstyle/outfit/aging generation, PayPal, email, analytics/Pixel/GTM) as part of Phase 1 work.
 - **Never introduce a breaking change without explicit justification and a documented path** (e.g., an `/api/v2` bump, or a stated schema-migration plan).
 - **Never assume an answer to a missing requirement** — including the payment model (one-time vs. subscription — confirmed one-time only for Phase 1), the AI layer choice (confirmed self-hosted OSS LLM, not the OpenAI Vision/Azure/AWS options discussed earlier with the client — see §19 item 8), or the authentication mechanism (unresolved — checkpoint task TASK-5.1).
@@ -287,16 +284,16 @@ A feature is complete only when:
 
 ## 19. Project Context
 
-**Current status:** Phase 1 (MVP) implementation, following the 113-task, 14-phase roadmap in `TASKS.md`. Documentation is complete for Phase 1 (`BRD.md`, `PRD.md`, `REQUIREMENT_ENGINEERING.md`, `PROJECT_OVERVIEW.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_SPEC.md`, `TASKS.md`, `TESTING_PLAN.md` all exist and are internally consistent except for the scope note in §3.1). `CODING_STANDARDS.md` does not yet exist (§3.3).
+**Current status:** Phase 1 (MVP) implementation, following the 113-task, 14-phase roadmap in `TASKS.md`. Documentation is complete for Phase 1 (`BRD.md`, `PRD.md`, `REQUIREMENT_ENGINEERING.md`, `PROJECT_OVERVIEW.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_SPEC.md`, `TASKS.md`, `TESTING_PLAN.md`, `CODING_STANDARDS.md` all exist and are internally consistent except for the scope note in §3.1). Phases 1–8 (project init, DB, backend foundation, frontend foundation, user module, questionnaire, upload, analysis) are complete as of 2026-07-28.
 
-**Next milestone:** Complete Phase 1 (Project Initialization) and resolve **TASK-5.1** (authentication/session strategy) before assigning downstream module work — nearly every subsequent endpoint depends on a working `get_current_user` dependency, per `TASKS.md` §23.
+**Next milestone:** Phase 9 (Payment Module) — `TASK-9.7` explicitly wires the "unlock" CTA into `frontend/src/components/analysis/AnalysisPreview.tsx` (currently a disabled placeholder button from TASK-8.13), so start there rather than re-touching the Analysis module.
 
 **Open items carried forward — do not resolve these by assumption.** Each has a designated checkpoint task; treat encountering one mid-implementation as a signal to flag it, not silently proceed:
 
 | # | Open item | Blocks | Checkpoint |
 |---|---|---|---|
 | 1 | Authentication mechanism (guest-session vs. account-based) unresolved | User module, all ownership-scoped endpoints | TASK-5.1 |
-| 2 | Local open-source LLM feasibility on Replit's hosting tier unvalidated — flagged as a real resource-constraint risk (Ollama-class inference is CPU/RAM-heavy; Replit's standard tiers may not support it) | AI layer integration, deployment sizing | TASK-8.6, TASK-13.3 |
+| 2 | **PARTIALLY RESOLVED** (2026-07-28, TASK-8.6): runtime architecture decided — an Ollama-compatible HTTP client (`backend/app/modules/analysis/ai/llm_client.py`), reached via `LLM_RUNTIME_URL`, targeting a small quantized default model (`llama3.2:1b`, tunable via `LLM_MODEL_NAME`) — never a paid hosted API, per `ARCHITECTURE.md` §8. A real spike has since been run (2026-07-28, local Ollama, CPU-only, no GPU): a single generation against the pipeline's actual prompt took **57–68 seconds**, and the model held ~1.45GB resident (`ollama ps`). `DEFAULT_TIMEOUT_SECONDS` was raised from 60s to 120s in response (the original default would have spuriously timed out on legitimate successful generations). **Still unresolved:** this was measured on a developer's own machine, not the target Replit hosting tier — TASK-13.3 needs the same spike re-run there before trusting these numbers for production sizing; if Replit is slower, the documented fallback is a smaller/quantized model or deferred/queued processing, never a paid hosted API. | AI layer integration, deployment sizing | TASK-8.6 (architecture + one real spike done), TASK-13.3 (spike on the actual Replit tier still pending) |
 | 3 | **RESOLVED** (2026-07-28): File storage backend — Cloudflare R2 chosen over Replit-native/local filesystem, for its free tier and private-by-default access model (photos/reports need presigned/authenticated access, not a public CDN URL). Selected via `backend/app/core/storage/factory.py::get_storage_backend`, which falls back to `LocalFilesystemStorage` when R2 credentials (`R2_ACCOUNT_ID`/`R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`/`R2_BUCKET_NAME`) aren't set — e.g. local dev without an R2 account provisioned. | Upload module (done, TASK-7.1), Report module (Phase 10 — reuse the same factory, don't hardcode a backend there) | Resolved directly with the developer; no longer a TASK-13.1 pending item |
 | 4 | Image retention/consent policy unresolved (facial photos are sensitive biometric-adjacent data) | Upload module deletion behavior | TASK-7.2 (flag only; no deletion logic built pending policy) |
 | 5 | Max upload size / accepted formats not specified by any source document | Upload validation | TASK-7.2 (use a conservative documented default; confirm before launch) |

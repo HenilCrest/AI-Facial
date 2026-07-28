@@ -96,8 +96,11 @@ export function QuestionnaireForm() {
   async function handleSubmit(): Promise<void> {
     setSubmitError(null);
     try {
-      await submitRequest.execute(answers, true);
-      router.push("/upload");
+      const created = await submitRequest.execute(answers, true);
+      // Carried forward via query param — matching UploadForm.tsx's own
+      // `?imageId=` convention — so the Analysis step (TASK-8.13) has both
+      // ids it needs to call POST /api/v1/analysis.
+      router.push(`/upload?responseId=${created.id}`);
     } catch (cause) {
       if (cause instanceof ApiError) {
         // A 422 means the server's validation disagrees with the client's

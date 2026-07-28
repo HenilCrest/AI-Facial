@@ -41,3 +41,8 @@ coverage/
 # Local file storage (uploaded images, generated PDFs) — never committed,
 # per CLAUDE.md §14 (facial photos are sensitive data, never version-controlled).
 backend/var/
+
+# Downloaded MediaPipe model asset (TASK-8.2) — a large binary fetched by
+# `backend/scripts/download_cv_models.py`, not source code; re-fetched per
+# environment rather than committed.
+backend/app/modules/analysis/cv/models/*.task

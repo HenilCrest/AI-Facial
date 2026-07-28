@@ -909,7 +909,6 @@ body:has(.hero) .page-container {
   letter-spacing: -0.02em;
   line-height: 1.15;
   margin: 0 0 var(--spacing-2xl);
-  max-width: 24ch;
 }
 
 .step-grid {

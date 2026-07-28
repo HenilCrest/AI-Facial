@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
@@ -32,6 +32,8 @@ function isTerminal(status: UploadedImageStatus): boolean {
 
 export function UploadForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const responseId = searchParams.get("responseId");
   const inputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -188,7 +190,10 @@ export function UploadForm() {
   }
 
   function handleContinue(): void {
-    if (imageId) router.push(`/analysis?imageId=${imageId}`);
+    if (!imageId) return;
+    const params = new URLSearchParams({ imageId });
+    if (responseId) params.set("responseId", responseId);
+    router.push(`/analysis?${params.toString()}`);
   }
 
   const validationStatus = polling.data?.validation_status ?? (imageId ? "pending" : undefined);

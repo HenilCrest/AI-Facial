@@ -13,6 +13,7 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.middleware import register_middleware
 from app.db.session import engine
+from app.modules.analysis.router import router as analysis_router
 from app.modules.questionnaire.router import router as questionnaire_router
 from app.modules.upload.router import router as upload_router
 
@@ -62,6 +63,7 @@ register_exception_handlers(app)
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(questionnaire_router)
 api_v1_router.include_router(upload_router)
+api_v1_router.include_router(analysis_router)
 app.include_router(api_v1_router)
 
 # Deliberately unversioned — an ops/deployment endpoint, not a domain

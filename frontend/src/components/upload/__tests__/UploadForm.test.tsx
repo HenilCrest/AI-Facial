@@ -8,8 +8,10 @@ import { ApiError } from "@/services/apiClient";
 import { uploadService } from "@/services/uploadService";
 
 const push = jest.fn();
+let searchParams = new URLSearchParams();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
+  useSearchParams: () => searchParams,
 }));
 
 jest.mock("@/services/uploadService", () => ({
@@ -50,6 +52,7 @@ async function selectAndSubmit(file: File): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  searchParams = new URLSearchParams();
 });
 
 it("shows guidance before any file is selected", () => {
@@ -128,6 +131,31 @@ it("navigates to the analysis step, carrying the image id, on Continue", async (
   await user.click(screen.getByRole("button", { name: "Continue" }));
 
   expect(push).toHaveBeenCalledWith("/analysis?imageId=image-42");
+});
+
+it("also carries the questionnaire response id through, when present in the URL", async () => {
+  searchParams = new URLSearchParams({ responseId: "resp-9" });
+  mockedService.uploadImage.mockResolvedValue({
+    id: "image-42",
+    validation_status: "valid",
+    mime_type: "image/jpeg",
+    file_size_bytes: 1024,
+    created_at: "2026-07-28T00:00:00Z",
+  });
+  mockedService.getImageStatus.mockResolvedValue({
+    id: "image-42",
+    validation_status: "valid",
+    rejection_reason: null,
+  });
+  const user = userEvent.setup();
+
+  render(<UploadForm />);
+  await selectAndSubmit(makeFile());
+  await waitFor(() => screen.getByRole("button", { name: "Continue" }));
+
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+
+  expect(push).toHaveBeenCalledWith("/analysis?imageId=image-42&responseId=resp-9");
 });
 
 it("shows the specific rejection reason and offers to try another photo", async () => {

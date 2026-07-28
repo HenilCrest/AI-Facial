@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     llm_runtime_url: str | None = None
+    # Small, low-resource default model (TASK-8.6 checkpoint) — the actual
+    # feasibility spike on the target Replit tier is still pending (see
+    # `analysis/ai/llm_client.py` module docstring); tunable here without a
+    # code change once that's validated.
+    llm_model_name: str = "llama3.2:1b"
 
     # Logging (TASK-3.2).
     log_level: str = "INFO"
