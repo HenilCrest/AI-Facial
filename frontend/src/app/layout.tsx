@@ -4,6 +4,7 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
+import { SessionProvider } from "@/hooks/useSession";
 import "@/styles/globals.css";
 
 // Single display+body family (Manrope) plus a mono utility face reserved for
@@ -18,7 +19,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Facial Analysis Platform",
+  title: "MyFace",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -26,9 +27,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${manrope.variable} ${plexMono.variable}`}>
       <body>
         <ErrorBoundary>
-          <Header />
-          <PageContainer>{children}</PageContainer>
-          <Footer />
+          <SessionProvider>
+            <Header />
+            <PageContainer>{children}</PageContainer>
+            <Footer />
+          </SessionProvider>
         </ErrorBoundary>
       </body>
     </html>

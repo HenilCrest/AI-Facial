@@ -2,7 +2,7 @@
 export function Footer() {
   return (
     <footer className="site-footer">
-      <p>&copy; {new Date().getFullYear()} AI Facial Analysis Platform. All rights reserved.</p>
+      <p>&copy; {new Date().getFullYear()} MyFace. All rights reserved.</p>
     </footer>
   );
 }

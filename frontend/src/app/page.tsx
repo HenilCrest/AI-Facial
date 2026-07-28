@@ -2,6 +2,7 @@
 // user journey (PRD.md §5): questionnaire → photo upload → AI analysis → report.
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
+import { FaceWireframe } from "@/components/marketing/FaceWireframe";
 
 const STEPS = [
   {
@@ -19,7 +20,7 @@ const STEPS = [
 ] as const;
 
 function MeasureStrip() {
-  const ticks = Array.from({ length: 21 }, (_, i) => i * 5); // 0, 5, ..., 100
+  const ticks = Array.from({ length: 21 }, (_, i) => i * 5);
 
   return (
     <svg
@@ -28,13 +29,7 @@ function MeasureStrip() {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <line
-        x1={0}
-        y1={1}
-        x2={1000}
-        y2={1}
-        style={{ stroke: "var(--color-mist)", strokeWidth: 1 }}
-      />
+      <line x1={0} y1={1} x2={1000} y2={1} stroke="rgba(228,233,235,0.28)" strokeWidth={1} />
       {ticks.map((tick) => {
         const x = tick * 10;
         const isMajor = tick % 25 === 0;
@@ -46,10 +41,8 @@ function MeasureStrip() {
               y1={1}
               x2={x}
               y2={isMajor ? 15 : 8}
-              style={{
-                stroke: isSignature ? "var(--color-bloom)" : "var(--color-mist)",
-                strokeWidth: isSignature ? 2 : 1,
-              }}
+              stroke={isSignature ? "var(--color-bloom)" : "rgba(228,233,235,0.28)"}
+              strokeWidth={isSignature ? 2 : 1}
             />
             {isMajor && (
               <text
@@ -57,10 +50,8 @@ function MeasureStrip() {
                 y={34}
                 textAnchor="middle"
                 fontSize={11}
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fill: isSignature ? "var(--color-bloom)" : "var(--color-slate)",
-                }}
+                fontFamily="var(--font-mono)"
+                fill={isSignature ? "var(--color-bloom)" : "rgba(228,233,235,0.45)"}
               >
                 {tick}
               </text>
@@ -72,31 +63,55 @@ function MeasureStrip() {
   );
 }
 
+function ViewfinderCorners() {
+  return (
+    <svg className="hero__corners" viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M18 8H8v10" />
+      <path d="M82 8h10v10" />
+      <path d="M18 92H8V82" />
+      <path d="M82 92h10V82" />
+    </svg>
+  );
+}
+
 export default function Home() {
   return (
     <>
       <section className="hero full-bleed">
+        <div className="hero__atmosphere" aria-hidden="true" />
         <div className="hero__inner">
-          <span className="hero__stat">
-            <span className="hero__stat-dot" aria-hidden="true" />
-            23-question personalization
-          </span>
-          <h1 className="hero__headline">
-            Your face,
-            <br />
-            measured precisely.
-          </h1>
-          <p className="hero__subhead">
-            Answer a short questionnaire, upload one photo, and get a structured, data-backed
-            analysis of your facial features — no clinic visit required.
-          </p>
-          <div className="hero__actions">
-            <Link href="/questionnaire" className="ui-button ui-button--primary ui-button--lg">
-              Start my analysis
-            </Link>
-            <Link href="#how-it-works" className="hero__secondary-link">
-              See how it works
-            </Link>
+          <div className="hero__grid">
+            <div className="hero__content">
+              <h1 className="hero__headline">
+                Your face,
+                <br />
+                measured precisely.
+              </h1>
+              <p className="hero__subhead">
+                Answer a short questionnaire, upload one photo, and get a structured analysis of
+                your facial features — no clinic visit required.
+              </p>
+              <div className="hero__actions">
+                <Link href="/questionnaire" className="ui-button ui-button--primary ui-button--md">
+                  Start my analysis{" "}
+                  <span className="ui-button__arrow" aria-hidden="true">
+                    →
+                  </span>
+                </Link>
+                <Link href="#how-it-works" className="hero__secondary-link">
+                  See how it works
+                </Link>
+              </div>
+            </div>
+
+            <div className="hero__visual">
+              <div className="hero__stage">
+                <div className="hero__stage-glow" aria-hidden="true" />
+                <ViewfinderCorners />
+                <div className="hero__scan" aria-hidden="true" />
+                <FaceWireframe />
+              </div>
+            </div>
           </div>
         </div>
         <MeasureStrip />
