@@ -1,12 +1,10 @@
 """API tests for the analysis router (TASK-8.10, TASK-8.11, TASK-8.12).
 
 Mirrors the app-under-test pattern in `tests/modules/upload/test_upload_router.py`.
-`_run_pipeline_in_background` is monkeypatched to a no-op: it would
-otherwise open a *second*, independent `SessionLocal()` session against
-the real database — a different connection than this file's transactional
-`db_session` fixture, so it could neither see the fixture's uncommitted
-row nor have its own writes rolled back at teardown. The pipeline itself
-is exercised directly, without HTTP, in `test_analysis_service.py`.
+CV/LLM pipeline work is no longer started from `POST /analysis` (it runs
+only after Stripe payment succeeds), so these HTTP tests never need to
+stub a background task. The pipeline itself is exercised directly in
+`test_analysis_service.py`.
 """
 
 import uuid
@@ -19,7 +17,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-import app.modules.analysis.router as analysis_router_module
 from app.core.config import Settings, get_settings
 from app.core.dependencies import get_db
 from app.core.exceptions import register_exception_handlers
@@ -38,11 +35,6 @@ from app.modules.analysis.router import (
 from app.modules.user.dependencies import SESSION_COOKIE_NAME
 
 TEST_SECRET = "test-session-secret"
-
-
-@pytest.fixture(autouse=True)
-def _stub_background_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(analysis_router_module, "_run_pipeline_in_background", lambda *a, **k: None)
 
 
 @pytest.fixture()

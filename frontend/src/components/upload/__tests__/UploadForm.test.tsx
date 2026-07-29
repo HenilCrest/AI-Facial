@@ -1,7 +1,7 @@
 // Component tests for UploadForm (TASK-7.9): preview-before-submit, upload,
 // poll-to-terminal, rejection messaging, and advancing to the Analysis step
 // on success.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { UploadForm } from "../UploadForm";
 import { ApiError } from "@/services/apiClient";

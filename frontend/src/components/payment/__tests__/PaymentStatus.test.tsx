@@ -1,13 +1,14 @@
 // Component tests for PaymentStatus (TASK-9.8): the post-checkout-redirect
 // polling states, driven through mocked polling results.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { PaymentStatus } from "../PaymentStatus";
 import { paymentService } from "@/services/paymentService";
 
 const push = jest.fn();
+const replace = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
 }));
 
 jest.mock("@/services/paymentService", () => ({
@@ -46,7 +47,7 @@ it("keeps showing the confirming state while status is still pending", async () 
   expect(push).not.toHaveBeenCalled();
 });
 
-it("routes to the unlocked report once the payment succeeds", async () => {
+it("returns to the analysis page once the payment succeeds so report generation can finish", async () => {
   mockedService.getStatus.mockResolvedValue({
     id: "payment-1",
     status: "succeeded",
@@ -55,7 +56,7 @@ it("routes to the unlocked report once the payment succeeds", async () => {
 
   render(<PaymentStatus paymentId="payment-1" onRetry={onRetry} />);
 
-  await waitFor(() => expect(push).toHaveBeenCalledWith("/reports/analysis-1"));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/analysis/analysis-1"));
 });
 
 it("shows a retryable failure message when the payment failed", async () => {
@@ -69,7 +70,9 @@ it("shows a retryable failure message when the payment failed", async () => {
   render(<PaymentStatus paymentId="payment-1" onRetry={onRetry} />);
 
   await waitFor(() =>
-    expect(screen.getByText(/payment could not be confirmed/i)).toBeInTheDocument(),
+    expect(
+      within(screen.getByRole("alert")).getByText(/payment could not be confirmed/i),
+    ).toBeInTheDocument(),
   );
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(onRetry).toHaveBeenCalled();
@@ -85,7 +88,9 @@ it("shows a retryable failure message when the payment was refunded", async () =
   render(<PaymentStatus paymentId="payment-1" onRetry={onRetry} />);
 
   await waitFor(() =>
-    expect(screen.getByText(/payment could not be confirmed/i)).toBeInTheDocument(),
+    expect(
+      within(screen.getByRole("alert")).getByText(/payment could not be confirmed/i),
+    ).toBeInTheDocument(),
   );
 });
 

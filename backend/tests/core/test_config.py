@@ -58,9 +58,9 @@ def test_settings_cors_origins_parsed_from_comma_separated_string() -> None:
         _env_file=None,  # type: ignore[call-arg]
         database_url="postgresql+psycopg://user:pass@localhost/db",
         session_secret="a-secret",
-        cors_allowed_origins="http://localhost:3000, https://example.com",  # type: ignore[arg-type]
+        cors_allowed_origins="http://localhost:3001, https://example.com",  # type: ignore[arg-type]
     )
-    assert settings.cors_allowed_origins == ["http://localhost:3000", "https://example.com"]
+    assert settings.cors_allowed_origins == ["http://localhost:3001", "https://example.com"]
 
 
 def test_settings_rate_limit_defaults_are_conservative() -> None:

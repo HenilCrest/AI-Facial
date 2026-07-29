@@ -1,24 +1,25 @@
-// Analysis status/teaser route (TASK-8.13): polls GET /api/v1/analysis/{id}
-// (usePolling, TASK-4.4) until a terminal state, then shows the preview +
-// unlock CTA on completion, or a retry action on failure.
+// Analysis status route (TASK-8.13): pay-before-generation flow.
 //
-// Also the page Stripe redirects the browser back to after checkout
-// (TASK-9.8) — `success_url`/`cancel_url` (`payment/service.py`) point here
-// with `?checkout=success|cancelled&payment_id=...`. `payment_id` travels as
-// a query param rather than new browser-storage plumbing, matching the
-// existing `?responseId=`/`?imageId=` convention this same three-step flow
-// already uses (`analysis/page.tsx`) to carry ids across a redirect this
-// backend doesn't otherwise expose a lookup for.
+// Path: upload -> create pending analysis -> Stripe checkout -> (webhook
+// unlocks + starts CV/LLM) -> poll until completed -> full report.
+//
+// Also the page Stripe redirects back to after checkout (TASK-9.8) with
+// `?checkout=success|cancelled&payment_id=...`.
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { AnalysisPreview } from "@/components/analysis/AnalysisPreview";
 import { AnalysisStatus } from "@/components/analysis/AnalysisStatus";
+import { CheckoutButton } from "@/components/payment/CheckoutButton";
 import { PaymentStatus } from "@/components/payment/PaymentStatus";
+import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
+import { useToast } from "@/components/ui/ToastProvider";
 import { usePolling } from "@/hooks/usePolling";
 import { analysisService } from "@/services/analysisService";
 import type { AnalysisStatusResponse } from "@/services/analysisService";
+import { ApiError } from "@/services/apiClient";
+import { paymentService } from "@/services/paymentService";
 
 const POLL_INTERVAL_MS = 2000;
 
@@ -31,28 +32,74 @@ export default function AnalysisPage() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const analysisId = params.id;
-  const pendingPaymentId = searchParams.get("checkout") === "success"
-    ? searchParams.get("payment_id")
-    : null;
+  const checkoutParam = searchParams.get("checkout");
+  const pendingPaymentId = checkoutParam === "success" ? searchParams.get("payment_id") : null;
+  const checkoutCancelled = checkoutParam === "cancelled";
+  const { showError } = useToast();
 
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const hasStartedCheckoutRef = useRef(false);
+
+  // Always poll analysis status except while PaymentStatus is confirming
+  // the webhook (that component owns the waiting UX until payment succeeds).
   const polling = usePolling<AnalysisStatusResponse>(
     () => analysisService.getStatus(analysisId),
-    { intervalMs: POLL_INTERVAL_MS, isTerminal, enabled: pendingPaymentId === null },
+    {
+      intervalMs: POLL_INTERVAL_MS,
+      isTerminal,
+      enabled: pendingPaymentId === null,
+    },
   );
 
+  const status = polling.data?.status;
+  const isUnlocked = polling.data?.is_unlocked ?? false;
+
+  // After payment, unlock happens first and generation follows — once the
+  // report content is ready, go to the report page.
+  useEffect(() => {
+    if (pendingPaymentId !== null || checkoutCancelled) return;
+    if (status === "completed" && isUnlocked) {
+      router.replace(`/reports/${analysisId}`);
+    }
+  }, [status, isUnlocked, pendingPaymentId, checkoutCancelled, analysisId, router]);
+
+  // Unpaid pending analysis → open Stripe immediately (no generation yet).
+  useEffect(() => {
+    if (pendingPaymentId !== null || checkoutCancelled) return;
+    if (status !== "pending" || isUnlocked || hasStartedCheckoutRef.current) return;
+    hasStartedCheckoutRef.current = true;
+
+    paymentService
+      .createCheckout(analysisId)
+      .then(({ checkout_url }) => {
+        window.location.href = checkout_url;
+      })
+      .catch((cause) => {
+        const message =
+          cause instanceof ApiError
+            ? cause.message
+            : "Unable to start checkout. Please try again.";
+        hasStartedCheckoutRef.current = false;
+        setCheckoutError(message);
+        showError(message);
+      });
+  }, [status, isUnlocked, pendingPaymentId, checkoutCancelled, analysisId, showError]);
+
   function handleRetry(): void {
-    // Open Item #7 (regeneration policy) is unresolved (API_SPEC.md §16) —
-    // rather than silently resubmitting the same questionnaire/image pair
-    // (which this page doesn't even have — GET /api/v1/analysis/{id}
-    // never returns the original input ids, only status/preview/failure_reason),
-    // "retry" restarts the upload step, a safe interpretation that doesn't
-    // presume an unconfirmed UX decision.
     router.push("/upload");
   }
 
   function handlePaymentRetry(): void {
     router.replace(`/analysis/${analysisId}`);
   }
+
+  function handleRetryCheckout(): void {
+    setCheckoutError(null);
+    hasStartedCheckoutRef.current = false;
+  }
+
+  const awaitingGeneration =
+    isUnlocked && (status === "pending" || status === "processing");
 
   return (
     <section className="section">
@@ -64,36 +111,52 @@ export default function AnalysisPage() {
           <PaymentStatus paymentId={pendingPaymentId} onRetry={handlePaymentRetry} />
         )}
 
-        {pendingPaymentId === null && polling.error && (
+        {pendingPaymentId === null && checkoutCancelled && (
+          <Card className="analysis-status">
+            <p>Checkout was cancelled. You can try again when you&apos;re ready.</p>
+            <CheckoutButton facialAnalysisId={analysisId} />
+          </Card>
+        )}
+
+        {pendingPaymentId === null && !checkoutCancelled && polling.error && (
           <ErrorMessage message={polling.error.message} onRetry={handleRetry} />
         )}
 
-        {pendingPaymentId === null && !polling.error && !polling.data && (
-          <AnalysisStatus status="pending" onRetry={handleRetry} />
+        {pendingPaymentId === null && !checkoutCancelled && !polling.error && checkoutError && (
+          <ErrorMessage message={checkoutError} onRetry={handleRetryCheckout} />
         )}
 
         {pendingPaymentId === null &&
+          !checkoutCancelled &&
           !polling.error &&
+          !checkoutError &&
+          !polling.data && <AnalysisStatus status="pending" onRetry={handleRetry} />}
+
+        {pendingPaymentId === null &&
+          !checkoutCancelled &&
+          !polling.error &&
+          !checkoutError &&
           polling.data &&
-          polling.data.status === "completed" && (
-            <AnalysisPreview
-              preview={polling.data.preview ?? { overall_summary: "" }}
-              isUnlocked={polling.data.is_unlocked ?? false}
-              facialAnalysisId={analysisId}
+          !isUnlocked &&
+          status === "pending" && (
+            <AnalysisStatus status="redirecting" onRetry={handleRetry} />
+          )}
+
+        {pendingPaymentId === null &&
+          !checkoutCancelled &&
+          !polling.error &&
+          awaitingGeneration && (
+            <AnalysisStatus
+              status={status === "processing" ? "processing" : "generating"}
+              onRetry={handleRetry}
             />
           )}
 
         {pendingPaymentId === null &&
+          !checkoutCancelled &&
           !polling.error &&
           polling.data &&
-          (polling.data.status === "pending" || polling.data.status === "processing") && (
-            <AnalysisStatus status={polling.data.status} onRetry={handleRetry} />
-          )}
-
-        {pendingPaymentId === null &&
-          !polling.error &&
-          polling.data &&
-          polling.data.status === "failed" && (
+          status === "failed" && (
             <AnalysisStatus
               status="failed"
               failureReason={polling.data.failure_reason}

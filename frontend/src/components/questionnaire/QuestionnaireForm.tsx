@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { useToast } from "@/components/ui/ToastProvider";
 import { useApiClient } from "@/hooks/useApiClient";
 import { ApiError } from "@/services/apiClient";
 import {
@@ -32,6 +33,7 @@ export function QuestionnaireForm() {
   const [path, setPath] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, QuestionnaireAnswer>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const { showSuccess, showError } = useToast();
 
   const definitionData = definitionRequest.data;
   const questions = useMemo(() => definitionData?.questions ?? [], [definitionData]);
@@ -97,11 +99,13 @@ export function QuestionnaireForm() {
     setSubmitError(null);
     try {
       const created = await submitRequest.execute(answers, true);
+      showSuccess("Your answers were submitted.");
       // Carried forward via query param — matching UploadForm.tsx's own
       // `?imageId=` convention — so the Analysis step (TASK-8.13) has both
       // ids it needs to call POST /api/v1/analysis.
       router.push(`/upload?responseId=${created.id}`);
     } catch (cause) {
+      let message: string;
       if (cause instanceof ApiError) {
         // A 422 means the server's validation disagrees with the client's
         // mirror of it (e.g. a missing required question, or an invalid
@@ -112,10 +116,12 @@ export function QuestionnaireForm() {
           const field = problem.field;
           setPath((prev) => (prev.includes(field) ? prev : [...prev, field]));
         }
-        setSubmitError(cause.message);
+        message = cause.message;
       } else {
-        setSubmitError("An unexpected error occurred. Please try again.");
+        message = "An unexpected error occurred. Please try again.";
       }
+      setSubmitError(message);
+      showError(message);
     }
   }
 

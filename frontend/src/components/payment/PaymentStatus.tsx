@@ -4,11 +4,12 @@
 // the moment Stripe redirects the browser back (API_SPEC.md §8.10).
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { useToast } from "@/components/ui/ToastProvider";
 import { usePolling } from "@/hooks/usePolling";
 import { paymentService } from "@/services/paymentService";
 import type { PaymentStatusResponse } from "@/services/paymentService";
@@ -26,19 +27,31 @@ function isTerminal(result: PaymentStatusResponse): boolean {
 
 export function PaymentStatus({ paymentId, onRetry }: PaymentStatusProps) {
   const router = useRouter();
+  const { showSuccess, showError } = useToast();
   const polling = usePolling<PaymentStatusResponse>(() => paymentService.getStatus(paymentId), {
     intervalMs: POLL_INTERVAL_MS,
     isTerminal,
   });
   const status = polling.data?.status;
+  // Each poll response is a new object even when `status` is unchanged, so
+  // this guards the toast/redirect against firing again on every poll tick
+  // once a terminal status is reached — only the first observation of a
+  // given terminal status should notify.
+  const notifiedStatusRef = useRef<typeof status>(undefined);
 
   useEffect(() => {
+    if (!status || status === notifiedStatusRef.current) return;
+    notifiedStatusRef.current = status;
+
     if (status === "succeeded" && polling.data) {
-      // §8.12: GET /api/v1/reports/{id} is keyed by facial_analyses.id, the
-      // same id this payment's analysis already carries.
-      router.push(`/reports/${polling.data.facial_analysis_id}`);
+      showSuccess("Payment confirmed! Generating your report...");
+      // Stay on the analysis page so it can poll CV/LLM completion, then
+      // route to the report once generation finishes (pay-before-generation).
+      router.replace(`/analysis/${polling.data.facial_analysis_id}`);
+    } else if (status === "failed" || status === "refunded") {
+      showError("Your payment could not be confirmed. Please try again.");
     }
-  }, [status, polling.data, router]);
+  }, [status, polling.data, router, showSuccess, showError]);
 
   if (polling.error) {
     return (

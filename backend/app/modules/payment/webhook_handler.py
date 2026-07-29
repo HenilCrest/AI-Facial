@@ -12,6 +12,7 @@ Rules). Only payload/signature problems raise, so the router can map them to
 import logging
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -61,8 +62,13 @@ class WebhookHandler:
         self._payment_repository = payment_repository
         self._analysis_repository = analysis_repository
 
-    def handle(self, payload: bytes, signature_header: str) -> None:
+    def handle(self, payload: bytes, signature_header: str) -> uuid.UUID | None:
         """Verify `payload` and apply the event it carries, if any action is needed.
+
+        Returns:
+            The `facial_analysis_id` that should start report generation after
+            a successful unlock, or `None` when no pipeline should run
+            (unknown session, duplicate, failure, unhandled event type).
 
         Raises:
             WebhookMalformedPayloadError: `payload` isn't valid JSON.
@@ -88,7 +94,7 @@ class WebhookHandler:
                 event.type,
                 checkout_session_id,
             )
-            return
+            return None
 
         if payment.status == "succeeded":
             logger.info(
@@ -97,31 +103,40 @@ class WebhookHandler:
                 event.id,
                 payment.id,
             )
-            return
+            return None
 
         if event.type in _SUCCESS_EVENT_TYPES:
-            self._apply_success(event.id, payment, session_object)
-        elif event.type in _FAILURE_EVENT_TYPES:
+            return self._apply_success(event.id, payment, session_object)
+        if event.type in _FAILURE_EVENT_TYPES:
             self._payment_repository.mark_failed(payment)
-        else:
-            logger.info(
-                "Webhook event %s (type=%s) is not handled by this integration; acknowledging.",
-                event.id,
-                event.type,
-            )
+            return None
 
-    def _apply_success(self, event_id: str, payment: Payment, session_object: Any) -> None:
+        logger.info(
+            "Webhook event %s (type=%s) is not handled by this integration; acknowledging.",
+            event.id,
+            event.type,
+        )
+        return None
+
+    def _apply_success(
+        self, event_id: str, payment: Payment, session_object: Any
+    ) -> uuid.UUID | None:
         analysis = self._analysis_repository.get_by_id(payment.facial_analysis_id)
         if analysis is None:
             # facial_analyses is a RESTRICT-on-delete FK target of payments
             # (DATABASE.md §5.5), so this row cannot have been deleted out
-            # from under an existing payment — defensive only.
+            # from under an existing payment — defensive only. Mark the
+            # payment failed rather than leaving it `pending` forever with
+            # no failure transition and no recovery path (`ARCHITECTURE.md`
+            # §10: no ambiguous payment state).
             logger.error(
-                "Payment %s references missing facial_analysis %s; cannot unlock.",
+                "Payment %s references missing facial_analysis %s; cannot unlock. "
+                "Marking payment failed.",
                 payment.id,
                 payment.facial_analysis_id,
             )
-            return
+            self._payment_repository.mark_failed(payment)
+            return None
 
         payment_intent_id = getattr(session_object, "payment_intent", None)
         if payment_intent_id:
@@ -129,5 +144,9 @@ class WebhookHandler:
 
         unlock_report(self._db, payment, analysis, datetime.now(UTC))
         logger.info(
-            "Webhook event %s: payment %s succeeded, analysis unlocked.", event_id, payment.id
+            "Webhook event %s: payment %s succeeded, analysis unlocked; "
+            "report generation will start next.",
+            event_id,
+            payment.id,
         )
+        return analysis.id

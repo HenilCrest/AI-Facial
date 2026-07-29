@@ -7,7 +7,7 @@ remains open (TASK-3.4).
 
 from pathlib import Path
 
-from app.core.storage.base import StorageBackend
+from app.core.storage.base import StorageBackend, StorageError
 
 
 class LocalFilesystemStorage(StorageBackend):
@@ -25,12 +25,18 @@ class LocalFilesystemStorage(StorageBackend):
 
     def save(self, key: str, data: bytes) -> str:
         path = self._resolve(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError as exc:
+            raise StorageError(f"Could not write {key!r} to local storage.") from exc
         return key
 
     def read(self, storage_reference: str) -> bytes:
-        return self._resolve(storage_reference).read_bytes()
+        try:
+            return self._resolve(storage_reference).read_bytes()
+        except OSError as exc:
+            raise StorageError(f"Could not read {storage_reference!r} from local storage.") from exc
 
     def get_url(self, storage_reference: str) -> str:
         return str(self._resolve(storage_reference))

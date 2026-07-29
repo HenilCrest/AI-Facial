@@ -10,7 +10,7 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ from app.core.responses import success_response
 from app.core.storage.factory import get_storage_backend
 from app.db.models.user import User
 from app.db.session import SessionLocal
-from app.modules.analysis.ai.llm_client import LLMClient
+from app.modules.analysis.ai.llm_factory import build_analysis_llm
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.analysis.service import AnalysisService
 from app.modules.questionnaire.repository import QuestionnaireRepository
@@ -62,7 +62,7 @@ def get_analysis_service(
         questionnaire_repository=QuestionnaireRepository(db),
         image_repository=UploadedImageRepository(db),
         storage=backend,
-        llm_client=LLMClient(settings.llm_runtime_url or "", model=settings.llm_model_name),
+        llm_client=build_analysis_llm(settings),
     )
 
 
@@ -95,7 +95,7 @@ def check_analysis_rate_limit(
     limiter.check(client_key)
 
 
-def _run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> None:
+def run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> None:
     """Run the full pipeline on its own DB session, independent of the request's.
 
     By the time a `BackgroundTasks` callback runs, the route's own
@@ -105,6 +105,10 @@ def _run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> N
     fresh session it fully owns, rather than reusing one that's no longer
     open. Never lets an exception escape: this runs with no caller left to
     receive it, so an unexpected bug is logged here or it is lost entirely.
+
+    Scheduled from the payment webhook after a succeeded checkout — not
+    from `POST /analysis` — so CV + LLM work only starts once payment is
+    confirmed.
     """
     session = SessionLocal()
     try:
@@ -114,9 +118,10 @@ def _run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> N
             questionnaire_repository=QuestionnaireRepository(session),
             image_repository=UploadedImageRepository(session),
             storage=backend,
-            llm_client=LLMClient(settings.llm_runtime_url or "", model=settings.llm_model_name),
+            llm_client=build_analysis_llm(settings),
         )
         service.run_pipeline(analysis_id)
+        session.commit()
     except Exception:
         logger.exception("Analysis %s: background pipeline task crashed unexpectedly.", analysis_id)
         session.rollback()
@@ -131,28 +136,25 @@ def _run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> N
 )
 def create_analysis(
     payload: CreateAnalysisRequest,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     service: AnalysisService = Depends(get_analysis_service),
-    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """`POST /api/v1/analysis` (§8.6) — starts the CV + AI pipeline.
+    """`POST /api/v1/analysis` (§8.6) — creates a pending analysis row.
 
-    Returns `202` immediately with `status: "pending"`; the pipeline
-    itself runs as a background task (§8.6: "the resource is created
-    immediately, but the meaningful content is not yet available").
+    Does **not** start CV/LLM here. The pipeline runs only after Stripe
+    confirms payment (webhook → background task), so the user pays before
+    report generation.
     """
     analysis = service.create_analysis(
         user.id, payload.questionnaire_response_id, payload.uploaded_image_id
     )
-    background_tasks.add_task(_run_pipeline_in_background, analysis.id, settings)
 
     data = {
         "id": str(analysis.id),
         "status": analysis.status,
         "created_at": analysis.created_at.isoformat(),
     }
-    return success_response(data, "Analysis started.")
+    return success_response(data, "Analysis created. Complete payment to generate your report.")
 
 
 @router.get("/analysis/{analysis_id}")
@@ -170,9 +172,12 @@ def get_analysis_status(
     """
     analysis = service.get_status(user.id, analysis_id)
 
-    data: dict[str, Any] = {"id": str(analysis.id), "status": analysis.status}
+    data: dict[str, Any] = {
+        "id": str(analysis.id),
+        "status": analysis.status,
+        "is_unlocked": analysis.is_unlocked,
+    }
     if analysis.status == "completed":
-        data["is_unlocked"] = analysis.is_unlocked
         data["preview"] = {"overall_summary": _PREVIEW_MESSAGE}
     elif analysis.status == "failed":
         data["failure_reason"] = _ANALYSIS_FAILED_MESSAGE

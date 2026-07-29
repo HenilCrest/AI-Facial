@@ -151,6 +151,37 @@ class TestRunPipelineLlmStageFailureThenRetrySuccess:
         assert llm_client.call_count == 2
 
 
+class _FakeQuestionnaireRepositoryReturningNone:
+    """Duck-typed stand-in whose lookup always misses (simulates the
+    'referenced questionnaire_response no longer exists' defensive path)."""
+
+    def get_by_id(self, questionnaire_response_id: uuid.UUID) -> None:
+        return None
+
+
+class TestRunPipelineMissingQuestionnaireResponse:
+    def test_marks_failed_instead_of_getting_stuck_in_processing(
+        self, db_session: Session
+    ) -> None:
+        analysis_id, repository = _make_pending_analysis(db_session)
+        llm_client = FakeLLMClient([])
+        service = AnalysisService(
+            analysis_repository=FacialAnalysisRepository(db_session),
+            questionnaire_repository=_FakeQuestionnaireRepositoryReturningNone(),  # type: ignore[arg-type]
+            image_repository=UploadedImageRepository(db_session),
+            storage=FakeStorage(make_synthetic_face_bytes()),
+            llm_client=llm_client,  # type: ignore[arg-type]
+            retry_backoff_seconds=0.0,
+            retry_sleep=lambda _seconds: None,
+        )
+
+        service.run_pipeline(analysis_id)
+
+        analysis = repository.get_by_id(analysis_id)
+        assert analysis.status == "failed"
+        assert llm_client.call_count == 0
+
+
 class TestRunPipelineLlmStageDoubleFailure:
     def test_marks_failed_after_exhausting_the_retry(self, db_session: Session) -> None:
         analysis_id, repository = _make_pending_analysis(db_session)

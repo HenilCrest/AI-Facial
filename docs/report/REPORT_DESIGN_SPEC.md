@@ -76,6 +76,7 @@ The report should feel like a **premium AI health & aesthetics platform** — cl
 - **Cover page:** logo centered or top-aligned, sized as the single largest brand element on the page, never competing with the user's name or report title for primary visual weight.
 - **Interior pages:** a small monochrome (single-color) logo mark in the header, left-aligned, no larger than the page title text next to it. The full-color logo appears only on the cover and the closing page.
 - Never place the logo over a photograph or a chart. Never stretch, rotate, or recolor it outside approved brand colors.
+- **Implementation (v1.1, extended v1.2):** the confirmed brand identity is **MyFace**, using the same hand-authored viewfinder-bracket-and-face mark already shipped in the app UI (`frontend/src/components/layout/Logo.tsx`). The PDF redraws this mark with `reportlab`'s own vector primitives rather than importing the SVG asset — there is no SVG-rendering dependency anywhere else in the backend, and one small header-scale mark doesn't justify adding one. Two renderings exist, matching the two placements this section already specifies: `_draw_logo_mark` (canvas-drawn, small, repeats in every interior header) and `_logo_drawing` (a flowable `Drawing`, large, used once on the Cover page per v1.2's client-requested sizing). Any future update to the app's logo mark should be mirrored in both.
 
 ### 3.3 Brand Voice (as expressed visually)
 
@@ -186,7 +187,7 @@ Each page type below is a distinct template. A report is assembled by sequencing
 - **Purpose:** first impression; establishes premium credibility before any content is read.
 - **Components:** logo, report title, user's name, generation date, a subtle brand motif (not a stock photo).
 - **Layout:** generous negative space, brand-accent title treatment, no charts or photos on this page.
-- **Hierarchy:** title > user name > date/metadata, in that visual order.
+- **Hierarchy (v1.2):** logo + "MyFace" wordmark (large, top-centered — §3.2's "single largest brand element on the page") > report title > user name > date/metadata, in that visual order. Report ID is not part of this page at all (§8's v1.2 amendment).
 
 ### 7.2 Disclaimer Page
 - **Purpose:** sets expectations that this is an AI-generated assessment, not a medical diagnosis, satisfying the disclosed no-human-review constraint (`BRD.md` §11).
@@ -210,9 +211,9 @@ Each page type below is a distinct template. A report is assembled by sequencing
 
 ### 7.6 Feature-Area Pages (×11: Hair, Brows, Eyes, Nose, Cheeks, Jaw, Lips, Chin, Skin, Neck, Ears)
 - **Purpose:** the core deliverable — one structured deep-dive per confirmed feature area.
-- **Components:** feature header (icon + name + priority badge if flagged by questionnaire), relevant annotated image crop, a score/metric card, analysis body text, a recommendation block (§13).
+- **Components:** feature header (icon + name + priority badge if flagged by questionnaire), relevant image crop (v1.1: implemented as a plain photographic close-up per §10.1 — not landmark-overlay-annotated; "annotated image" with overlay markers, §3.8/§10, remains a separate, not-yet-implemented component this row's wording anticipated but doesn't require), a score/metric card, analysis body text, a recommendation block (§13).
 - **Layout:** consistent template reused for all 11 areas so the reader develops pattern-recognition after the first one; only content density varies (per questionnaire-driven depth), never the structural layout.
-- **Hierarchy:** feature name > score/visual > analysis text > recommendations.
+- **Hierarchy:** feature name > image > score/visual > analysis text > recommendations.
 
 ### 7.7 Summary Page (Closing Synthesis)
 - **Purpose:** ties the 11 feature-area findings back into one coherent narrative and next-step list.
@@ -248,6 +249,12 @@ Applies to every interior page **except** the cover and closing pages (which use
 
 Header and footer content **repeats identically on every interior page** (print optimization requirement, §16) so headers/footers never shift or disappear across a page break.
 
+**Report ID is deliberately not a header/footer element (v1.1 clarification).** The table above has no row for it, by design: the running header identifies the *product* (logo + "MyFace" wordmark), not the individual report instance. (An earlier PDF implementation pass had drifted from this table by printing `Report {id}` in the header; that was a bug in the code, not a change to this spec, and has been corrected.)
+
+**Report ID is not printed on any page at all (v1.2 amendment, client-requested).** `Report ID` remains required **Report Metadata** (`REPORT_TEMPLATE.md` §4, "used for support/troubleshooting reference"), but per an explicit client request it is no longer rendered as visible text anywhere in the report — including the Cover page and Appendix, where v1.1 had placed it. It is retained only as the PDF's own document-level `/Subject` metadata field (visible via a PDF viewer's "File > Properties," never on a printed/rendered page) — `backend/app/modules/report/pdf_generator.py`'s `generate_report_pdf` sets this when building the document. This still satisfies the Report Metadata requirement's stated purpose (support reference) without a visible on-page footprint.
+
+**User name in the footer is not yet implemented.** This platform's guest-compatible session model (`DATABASE.md` §5.1) has no display-name field, so the footer's "User name" row currently has no source data — the implementation falls back to the Report Metadata neutral-value rule (`REPORT_TEMPLATE.md` §4: "Your Report") on the Cover page only, and the footer omits this element entirely rather than printing a placeholder. Revisit if/when Open Item #1 (`CLAUDE.md` §19) resolves toward an account model with a captured name.
+
 ---
 
 ## 9. Component Library
@@ -281,16 +288,26 @@ Each component below is defined once and reused everywhere it applies — never 
 | **After / projected image** | Out of scope for the current confirmed feature set (`PRD.md` §9 does not include AI-generated visual previews in Phase 1 — that is a Phase 2 discussion item per `BRD.md` §7); if introduced later, must follow the same normalization and framing rules as the before image so the two are visually comparable |
 | **Profile image (front)** | Centered crop, consistent headroom, always presented at the same crop ratio across all users' reports |
 | **Side profile** | Same crop discipline as front profile; used only where the feature area benefits from a side view (e.g., Nose, Jaw, Chin, Neck) |
-| **Close-up** | Used only where feature-level detail matters (e.g., Skin, Brows, Lips); cropped tightly enough to show the feature without losing anatomical context |
+| **Close-up** | Used only where feature-level detail matters (e.g., Skin, Brows, Lips); cropped tightly enough to show the feature without losing anatomical context. **v1.1: this is now every one of the 11 Feature-Area Pages (§7.6), not a subset** — each page's Analysis Card is paired with a close-up crop of that specific facial region from the user's own uploaded photo, so the written finding always has a visual anchor next to it. |
 | **Annotated image (landmark/measurement overlay)** | Single consistent overlay color (§3.8); overlay lines are thin and precise, never thick or "sketchy"; always paired with a caption naming what's being measured |
 | **Heatmap** | If used (e.g., for a skin-concern density visualization), uses a single-hue gradient from the neutral palette through the accent color — never a full rainbow/thermal gradient, which reads as alarming and is not accessible for color-blind readers |
 | **Landmark overlay** | Points and connecting lines only, no numeric labels cluttering the face itself — numeric detail belongs in an adjacent Metric Card, not overlaid on the photo |
-| **Cropping** | Consistent aspect ratio per image type across the whole report — never a different crop shape per feature area |
-| **Aspect ratio** | Fixed ratio per image type (e.g., a portrait ratio for full-face crops, a wider ratio for jaw/neck side profiles) |
+| **Cropping** | Consistent aspect ratio *within* a given feature area across every report (e.g., every user's Eyes crop follows the same framing logic) — **amended in v1.1**: the crop *shape* is allowed to differ *between* feature areas, since the areas themselves are naturally different shapes (a wide, short eye region vs. a narrow, tall chin region). Forcing one uniform ratio across all 11 areas would mean padding or stretching most of them away from their actual anatomy; anatomically-honest framing per area serves the reader better than a rule written before the platform could crop per-region at all. |
+| **Aspect ratio** | Fixed ratio per image type (e.g., a portrait ratio for full-face crops, a wider ratio for jaw/neck side profiles); for the per-feature close-ups (v1.1), the ratio is derived from the landmark-based bounding box for that area (`backend/app/modules/report/image_crops.py`) rather than a hand-picked fixed ratio, then scaled to fit the page column without distortion (never stretched off its source aspect ratio). |
 | **Image quality** | High enough resolution to survive print without visible pixelation at the largest size used in the report |
 | **Compression** | Balanced for file size vs. quality so the final PDF stays a reasonable download size, without visible compression artifacts on skin tones |
 | **Alignment** | Images align to the same grid columns as text (§6) — never floated arbitrarily |
 | **Captions** | Every image has a caption (Caption typographic style, §5) stating what it shows; captions never editorialize ("great improvement potential here") — they're descriptive only |
+
+### 10.1 Per-Feature Close-Up Crops (v1.1)
+
+Implementation detail for the "Close-up" row above, since this is now a report-wide, always-on component rather than an occasional one:
+
+- **Source:** the user's own uploaded photo — never a stock, generic, or illustrative image (`ARCHITECTURE.md` §9's sensitive-data posture treats the photo as personal data; a substitute image would misrepresent whose face is being analyzed).
+- **Region:** derived from facial landmark detection re-run against the original photo at report-render time (`backend/app/modules/report/image_crops.py`) — never a hand-picked or manually-annotated region.
+- **Coverage limitation (honest, not hidden):** the platform's landmark model only has real, dedicated points for Eyes, Brows, Nose, and Lips. Hair, Ears, Neck, Cheeks, Jaw, Chin, and Skin have no dedicated landmarks in that model at all, so their crop regions are a geometric approximation extrapolated from the nearest trusted points (e.g. "Hair" is the region above the forehead point). This is a defensible, clearly-labeled heuristic — the same posture already taken for the `face_shape` classifier in `backend/app/modules/analysis/cv/opencv_service.py` — not a validated segmentation, and carries the same "flag for product/design sign-off" status that heuristic already has (`CLAUDE.md` §11).
+- **Fallback:** if the photo can't be re-read or no single face can be re-detected in it, the affected feature page(s) simply render without a crop — never a broken layout, a placeholder graphic, or a blocked report (`REPORT_TEMPLATE.md` §12's graceful-degradation rule, applied to this image the same as any other optional field).
+- **Caption:** a fixed, descriptive line naming the region shown (e.g., "Detail from your uploaded photo — eyes region."), matching the "never editorialize" rule above.
 
 ---
 
@@ -413,6 +430,8 @@ Any future addition should be checked against §20's checklist before being cons
 | Version | Date | Change | Notes |
 |---|---|---|---|
 | 1.0 | Initial | Full design specification established | First source-of-truth version; supersedes any ad-hoc styling decisions made before this document existed |
+| 1.1 | 2026-07-29 | Per-feature-area photo close-ups on all 11 Feature-Area Pages (§7.6/§10.1); header corrected to brand logo + "MyFace" wordmark + short report title, with Report ID removed from the running header and confirmed to live only on the Cover and Appendix (§8) | Client-requested change. The header correction brings the *implementation* into line with what this table already specified — see §8's note — while the per-feature image requirement is genuinely new and is documented at §7.6/§10.1. `backend/app/modules/report/pdf_generator.py`'s `TEMPLATE_VERSION` constant was bumped from `"1.0"` to `"1.1"` alongside this change, per `REPORT_TEMPLATE.md` §14 ("changes to... the feature-section template constitute a Template Version change") — the new `Image` field added to that template (§6) is exactly such a change |
+| 1.2 | 2026-07-29 | Report ID removed from every visible page, including the Cover and Appendix (superseding v1.1's placement there); Cover-page logo + "MyFace" wordmark enlarged to be the page's single largest element (§3.2/§7.1) | Client-requested change. Report ID is retained only as invisible PDF `/Subject` document metadata (§8), still satisfying the Report Metadata "support/troubleshooting reference" purpose (`REPORT_TEMPLATE.md` §4) without an on-page footprint. Purely visual/branding — no Feature Section Template field changed, so `TEMPLATE_VERSION` was **not** bumped for this entry (stays `"1.1"`); see `REPORT_TEMPLATE.md` §14's distinction between this document's own version and the Template Version it tracks |
 
 **Design governance:**
 

@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # CORS (TASK-3.9) — comma-separated list of allowed frontend origins.
-    cors_allowed_origins: list[str] = ["http://localhost:3000"]
+    cors_allowed_origins: list[str] = ["http://localhost:3001"]
 
     # Rate limiting (TASK-3.8). Conservative defaults per `ARCHITECTURE.md`
     # §9; exact thresholds are unconfirmed (`API_SPEC.md` §16 item 3) and
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # Payment (Phase 9). Frontend origin Stripe redirects back to after
     # checkout (TASK-9.3); defaults to the local Next.js dev server, matching
     # `cors_allowed_origins`' default.
-    frontend_base_url: str = "http://localhost:3000"
+    frontend_base_url: str = "http://localhost:3001"
     # 🔵 Report unlock price: no source document (BRD/PRD/API_SPEC) confirms
     # an exact amount — a genuine gap, not an oversight (CLAUDE.md §3.2 "on
     # silence"). A conservative placeholder is used, tunable here without a
@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     r2_secret_access_key: str | None = None
     r2_images_bucket_name: str | None = None
     r2_reports_bucket_name: str | None = None
+
+    # Google Gemini API — optional Report Module content-enrichment layer
+    # only (`report/enrichment.py`). Client-confirmed, scoped exception
+    # (2026-07-29) to the "self-hosted LLM only" AI-layer decision
+    # (Open Item #2) — the core Analysis pipeline (Phase 8) is untouched
+    # and stays self-hosted Ollama. Leave unset to skip enrichment
+    # entirely; the report then renders the original terse content, same
+    # as before this feature existed.
+    # Google Gemini (optional). When set, Analysis uses Gemini for the
+    # generative report stage instead of Ollama; also enables PDF enrichment.
+    gemini_api_key: str | None = None
+    gemini_model_name: str = "gemini-2.0-flash"
 
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod

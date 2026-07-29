@@ -232,6 +232,7 @@ Every endpoint in this API returns the same envelope, regardless of module.
 | `GET` | `/api/v1/reports` | List the authenticated user's reports (dashboard) |
 | `GET` | `/api/v1/reports/{id}` | Retrieve full report content (unlocked) or locked state |
 | `GET` | `/api/v1/reports/{id}/download` | Download the generated PDF for a report |
+| `GET` | `/api/v1/reports/{id}/photo` | Retrieve the caller's own originally-uploaded photo |
 
 No endpoint exists for the computer vision or LLM stages individually — per `ARCHITECTURE.md` §5, these are internal pipeline steps behind the `analysis` resource, not independently addressable APIs. No admin, chat, image-generation, PayPal, or email endpoints are included, per the confirmed Phase 1 exclusions in `PROJECT_OVERVIEW.md` §10.
 
@@ -847,6 +848,27 @@ Returns either the PDF binary directly (`Content-Type: application/pdf`) or a si
 
 ---
 
+### 8.14 `GET /api/v1/reports/{id}/photo`
+
+**Purpose:** Returns the caller's own originally-uploaded photo, for display at the top of the on-screen report (`docs/report/REPORT_DESIGN_SPEC.md`) — added post-Phase-10 alongside the PDF's per-feature-area crops (`ARCHITECTURE.md` §4.8), same source image, no new upload/storage path.
+
+**Authentication Required:** Yes.
+
+**Path Parameters:** `id` (UUID, required) — the `facial_analyses.id`.
+
+**Success Response — `200 OK`:** The raw image bytes, `Content-Type` matching the originally-uploaded file's `mime_type` (`DATABASE.md` §5.3).
+
+**Error Responses:**
+
+- `403 Forbidden` — analysis is not unlocked (payment not confirmed), same distinction as §8.13's download gate.
+- `404 Not Found` — no such report, or the original image is no longer readable from storage.
+
+**HTTP Status Codes:** `200`, `401`, `403`, `404`.
+
+**Business Rules:** Gated identically to §8.13 (ownership + `is_unlocked`) — this is part of the same paid report experience, not a separate resource with its own access rule. Reads through the same Upload-module storage backend §8.4 already writes to; no new persistence.
+
+---
+
 ## 9. Validation Rules
 
 | Field / Input | Rule | Source |
@@ -962,12 +984,13 @@ sequenceDiagram
 - **List Reports** — `GET /api/v1/reports` (§8.11). Returns all of the caller's reports, locked and unlocked alike, for dashboard display.
 - **Get Report** — `GET /api/v1/reports/{id}` (§8.12). Returns full `analysis_content` only when `is_unlocked = true`; otherwise returns a locked-state response with `analysis_content: null`.
 - **Download PDF** — `GET /api/v1/reports/{id}/download` (§8.13). Requires `is_unlocked = true`; generates the PDF on demand if it doesn't already exist, per `report_files`' independent retry lifecycle (`DATABASE.md` §5.6).
+- **Get Photo** — `GET /api/v1/reports/{id}/photo` (§8.14). Requires `is_unlocked = true`, same as the PDF download — returns the caller's own originally-uploaded photo for the on-screen report header, reading through the existing Upload-module storage path rather than a new one.
 - **Locked vs. Unlocked Reports:**
 
-  | State | `GET /reports/{id}` behavior | `GET /reports/{id}/download` behavior |
-  |---|---|---|
-  | Locked (`is_unlocked = false`) | `200 OK`, `analysis_content: null` | `403 Forbidden` |
-  | Unlocked (`is_unlocked = true`) | `200 OK`, full `analysis_content` | `200 OK` (or `202` if PDF still generating) |
+  | State | `GET /reports/{id}` behavior | `GET /reports/{id}/download` behavior | `GET /reports/{id}/photo` behavior |
+  |---|---|---|---|
+  | Locked (`is_unlocked = false`) | `200 OK`, `analysis_content: null` | `403 Forbidden` | `403 Forbidden` |
+  | Unlocked (`is_unlocked = true`) | `200 OK`, full `analysis_content` | `200 OK` (or `202` if PDF still generating) | `200 OK` |
 
 - **Authorization Rules:** Every report endpoint verifies the authenticated identity matches `facial_analyses.user_id` before returning anything — including before revealing whether a report in the *locked* state exists, to avoid leaking the existence of another user's analysis via a `404` vs. `200`-locked distinction. A report belonging to another user returns `403`/`404` identically to a nonexistent report (implementation detail deferred to backend, not distinguished in the API contract for security reasons).
 

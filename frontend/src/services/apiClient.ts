@@ -81,6 +81,19 @@ async function request<T>(
   return unwrap<T>(response);
 }
 
+async function rawRequest(method: string, path: string, options?: RequestOptions): Promise<Response> {
+  try {
+    return await fetch(`${BASE_URL}${path}`, {
+      method,
+      credentials: "include",
+      headers: buildHeaders(options?.headers),
+      signal: options?.signal,
+    });
+  } catch {
+    throw new ApiError("Unable to reach the server. Check your connection and try again.", 0);
+  }
+}
+
 export const apiClient = {
   get: <T>(path: string, options?: RequestOptions) => request<T>("GET", path, undefined, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
@@ -91,4 +104,7 @@ export const apiClient = {
     request<T>("PATCH", path, body, options),
   delete: <T>(path: string, options?: RequestOptions) =>
     request<T>("DELETE", path, undefined, options),
+  /** Returns the raw `Response` without JSON-envelope unwrapping — for
+   * endpoints that can return a non-JSON body (e.g. a binary file). */
+  getRaw: (path: string, options?: RequestOptions) => rawRequest("GET", path, options),
 };

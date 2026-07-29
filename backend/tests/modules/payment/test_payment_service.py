@@ -21,7 +21,7 @@ from app.modules.payment.repository import PaymentRepository
 from app.modules.payment.service import PaymentService
 from app.modules.payment.stripe_client import CheckoutSession
 
-FRONTEND_BASE_URL = "http://localhost:3000"
+FRONTEND_BASE_URL = "http://localhost:3001"
 AMOUNT_CENTS = 1999
 CURRENCY = "USD"
 
@@ -59,7 +59,7 @@ def _make_service(
 
 
 def _make_analysis(
-    db_session: Session, *, status: str = "completed", user: User | None = None
+    db_session: Session, *, status: str = "pending", user: User | None = None
 ) -> FacialAnalysis:
     owner = user or User()
     if user is None:
@@ -94,7 +94,7 @@ def _make_analysis(
 
 
 class TestCreateCheckout:
-    def test_creates_a_pending_payment_for_a_completed_analysis(self, db_session: Session) -> None:
+    def test_creates_a_pending_payment_for_a_pending_analysis(self, db_session: Session) -> None:
         analysis = _make_analysis(db_session)
         service, client = _make_service(db_session)
 
@@ -123,7 +123,7 @@ class TestCreateCheckout:
         with pytest.raises(ForbiddenError):
             service.create_checkout(other_user.id, analysis.id)
 
-    def test_incomplete_analysis_raises_conflict(self, db_session: Session) -> None:
+    def test_processing_or_failed_analysis_raises_conflict(self, db_session: Session) -> None:
         analysis = _make_analysis(db_session, status="processing")
         service, _ = _make_service(db_session)
 

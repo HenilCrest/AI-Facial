@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { useToast } from "@/components/ui/ToastProvider";
 import { usePolling } from "@/hooks/usePolling";
 import { ApiError } from "@/services/apiClient";
 import { uploadService } from "@/services/uploadService";
@@ -48,6 +49,7 @@ export function UploadForm() {
   const [imageId, setImageId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const { showSuccess, showError } = useToast();
 
   const polling = usePolling<UploadedImageStatus>(
     () => uploadService.getImageStatus(imageId as string),
@@ -124,12 +126,14 @@ export function UploadForm() {
     try {
       const created = await uploadService.uploadImage(pendingFile);
       setImageId(created.id);
+      showSuccess("Photo uploaded — checking it now.");
     } catch (cause) {
-      setUploadError(
+      const message =
         cause instanceof ApiError
           ? cause.message
-          : "An unexpected error occurred. Please try again.",
-      );
+          : "An unexpected error occurred. Please try again.";
+      setUploadError(message);
+      showError(message);
     } finally {
       setIsUploading(false);
     }

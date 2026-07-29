@@ -4,6 +4,7 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import { SessionProvider } from "@/hooks/useSession";
 import "@/styles/globals.css";
 
@@ -27,11 +28,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${manrope.variable} ${plexMono.variable}`}>
       <body>
         <ErrorBoundary>
-          <SessionProvider>
-            <Header />
-            <PageContainer>{children}</PageContainer>
-            <Footer />
-          </SessionProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <Header />
+              <PageContainer>{children}</PageContainer>
+              <Footer />
+            </SessionProvider>
+          </ToastProvider>
         </ErrorBoundary>
       </body>
     </html>

@@ -2,7 +2,7 @@
 // submit-on-completion, optional terminal questions, and the TASK-6.8
 // acceptance criterion that a 422 error is surfaced clearly rather than a
 // generic failure.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { QuestionnaireForm } from "../QuestionnaireForm";
 import { ApiError } from "@/services/apiClient";

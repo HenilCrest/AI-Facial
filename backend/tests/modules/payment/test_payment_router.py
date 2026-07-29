@@ -142,7 +142,7 @@ def _authenticate_as_new_user(client: TestClient, db_session: Session) -> uuid.U
     return user.id
 
 
-def _seed_completed_analysis(db_session: Session, user_id: uuid.UUID) -> FacialAnalysis:
+def _seed_analysis(db_session: Session, user_id: uuid.UUID) -> FacialAnalysis:
     questionnaire_response = QuestionnaireResponse(
         user_id=user_id, responses={"q_gender": "Female"}, completed_at=datetime.now(UTC)
     )
@@ -161,9 +161,7 @@ def _seed_completed_analysis(db_session: Session, user_id: uuid.UUID) -> FacialA
         questionnaire_response_id=questionnaire_response.id,
         uploaded_image_id=image.id,
         schema_version="1.0",
-        status="completed",
-        measurements={"a": 1},
-        analysis_content={"hair": {"summary": "x"}},
+        status="pending",
     )
     db_session.add(analysis)
     db_session.flush()
@@ -175,7 +173,7 @@ class TestCreateCheckout:
         self, client: TestClient, db_session: Session, fake_stripe: FakeStripeClient
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
 
         response = client.post(
             "/api/v1/payments/checkout", json={"facial_analysis_id": str(analysis.id)}
@@ -201,7 +199,7 @@ class TestCreateCheckout:
         self, client: TestClient, db_session: Session
     ) -> None:
         owner_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, owner_id)
+        analysis = _seed_analysis(db_session, owner_id)
         client.cookies.clear()
         _authenticate_as_new_user(client, db_session)
 
@@ -213,7 +211,7 @@ class TestCreateCheckout:
 
     def test_incomplete_analysis_returns_409(self, client: TestClient, db_session: Session) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         analysis.status = "processing"
         db_session.flush()
 
@@ -227,7 +225,7 @@ class TestCreateCheckout:
         self, client: TestClient, db_session: Session
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         repository = PaymentRepository(db_session)
         payment = repository.create_pending(
             payment_id=uuid.uuid4(),
@@ -260,7 +258,7 @@ class TestCreateCheckout:
         self, client: TestClient, db_session: Session
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         body = {"facial_analysis_id": str(analysis.id)}
 
         first = client.post("/api/v1/payments/checkout", json=body)
@@ -303,7 +301,7 @@ class TestCreateCheckout:
         client = TestClient(application)
 
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         body = {"facial_analysis_id": str(analysis.id)}
 
         first = client.post("/api/v1/payments/checkout", json=body)
@@ -316,7 +314,7 @@ class TestCreateCheckout:
 class TestGetPaymentStatus:
     def test_owner_can_poll_status(self, client: TestClient, db_session: Session) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         created = client.post(
             "/api/v1/payments/checkout", json={"facial_analysis_id": str(analysis.id)}
         )
@@ -332,7 +330,7 @@ class TestGetPaymentStatus:
 
     def test_non_owner_gets_403(self, client: TestClient, db_session: Session) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         created = client.post(
             "/api/v1/payments/checkout", json={"facial_analysis_id": str(analysis.id)}
         )
@@ -360,7 +358,7 @@ class TestWebhook:
         self, client: TestClient, db_session: Session, fake_stripe: FakeStripeClient
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         repository = PaymentRepository(db_session)
         payment = repository.create_pending(
             payment_id=uuid.uuid4(),
@@ -399,7 +397,7 @@ class TestWebhook:
         self, client: TestClient, db_session: Session, fake_stripe: FakeStripeClient
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         repository = PaymentRepository(db_session)
         payment = repository.create_pending(
             payment_id=uuid.uuid4(),
@@ -431,7 +429,7 @@ class TestWebhook:
         self, client: TestClient, db_session: Session, fake_stripe: FakeStripeClient
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         repository = PaymentRepository(db_session)
         payment = repository.create_pending(
             payment_id=uuid.uuid4(),
@@ -486,7 +484,7 @@ class TestWebhook:
         self, client: TestClient, db_session: Session, fake_stripe: FakeStripeClient
     ) -> None:
         user_id = _authenticate_as_new_user(client, db_session)
-        analysis = _seed_completed_analysis(db_session, user_id)
+        analysis = _seed_analysis(db_session, user_id)
         repository = PaymentRepository(db_session)
         payment = repository.create_pending(
             payment_id=uuid.uuid4(),

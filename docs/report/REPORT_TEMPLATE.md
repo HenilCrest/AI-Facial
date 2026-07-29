@@ -121,6 +121,8 @@ Metadata is content that describes the report itself, not the user's face. It mu
 | Field | Purpose | Mandatory | Source (conceptual) |
 |---|---|---|---|
 | **Report ID** | Uniquely identifies this report instance; used for support/troubleshooting reference | Yes | `facial_analyses.id` |
+
+**Report ID visibility (v1.2, `REPORT_DESIGN_SPEC.md` §19):** "mandatory metadata" does not require this field to be *visible on the page* — per an explicit client request, Report ID is present as the PDF's own document `/Subject` metadata (`backend/app/modules/report/pdf_generator.py`) but is never printed as on-page text anywhere, including the Cover page. This satisfies the "support/troubleshooting reference" purpose without a visible footprint. Every other row in this table remains a normal, on-page-or-otherwise-surfaced field.
 | **User Name** | Personalizes the cover and running header | Yes | `users` (or questionnaire-supplied name, if `users.email`-only auth doesn't capture a display name — see `DATABASE.md` §13 Open Question 1) |
 | **Generated Date** | When the analysis/report content was produced | Yes | `facial_analyses.created_at` |
 | **Report Version** | The content-structure version this report was assembled against (this document's own versioning — §14) | Yes | Application config, tied to `REPORT_TEMPLATE.md` version |
@@ -300,6 +302,7 @@ Every one of the 11 feature areas (Hair, Brows, Eyes, Nose, Cheeks, Jaw, Lips, C
 | Field | Purpose | Required / Optional | Business Rules |
 |---|---|---|---|
 | **Header** | Names the feature area; carries a priority badge if this area was flagged by the questionnaire or scoring as needing elevated attention (§8) | Required | Must use the full feature-area name, consistent with Radar Chart axis labels (§5.4.2) |
+| **Image** *(added v1.1)* | A close-up crop of this specific facial region from the user's own uploaded photo — never a stock or generic image | Optional — present only when landmark detection can be re-run successfully against the original photo (`REPORT_DATA_MAPPING.md` §5) | Always derived from the user's own photo (`ARCHITECTURE.md` §9's sensitive-data posture); approximate framing for the seven areas without dedicated facial landmarks (Hair, Ears, Neck, Cheeks, Jaw, Chin, Skin) — a documented heuristic, not a validated segmentation (`REPORT_DESIGN_SPEC.md` §10.1); never blocks the rest of the section from rendering if unavailable |
 | **Overall Score** | Single headline metric for this feature area | Required | Same numeric/graded convention used in the Radar Chart and Overall Score (§5.4) — scales must be consistent across all 11 areas so cross-comparison is meaningful |
 | **Measurements** | Where a CV-derived measurement exists (e.g., a symmetry or proportion metric from `facial_analyses.measurements`), it is surfaced here as supporting evidence | Optional — only present where the CV pipeline produced a relevant measurement for this area | Never presented as a diagnostic/clinical value; always framed as a descriptive measurement |
 | **Observations** | The AI-generated narrative describing what was visually observed for this feature | Required | Must be evidence-first (`REPORT_DESIGN_SPEC.md` §2) — describes what is observed, not merely what is concluded |
@@ -310,7 +313,9 @@ Every one of the 11 feature areas (Hair, Brows, Eyes, Nose, Cheeks, Jaw, Lips, C
 | **Summary** | A one-line "in short" synthesis sentence closing out the feature area | Required | Must be distinct from (not a fragment reused in) the Overall Summary's synthesis — the Overall Summary re-synthesizes across all 11, it does not concatenate these one-liners (§5.4.1) |
 
 **Required Fields (must always be present, even if brief):** Header, Overall Score, Observations, Strengths, Summary.
-**Optional Fields (present only when the underlying data supports them):** Measurements, Weaknesses, Recommendations, Confidence.
+**Optional Fields (present only when the underlying data supports them):** Image, Measurements, Weaknesses, Recommendations, Confidence.
+
+**Source note for Observations/Strengths/Weaknesses/Recommendations/Confidence (v1.3):** these fields can now come from either of two sources, depending on the PDF render only — the persisted Phase 8 output (`analysis_content`, always the `summary` field; other fields only when Phase 8's own schema happens to produce them) or, when configured, the optional Gemini content-enrichment layer (`REPORT_DATA_MAPPING.md` §3.7) expanding that same `summary` into the fuller set. This distinction is invisible to this template's contract — a feature section looks and behaves identically either way, and the on-screen report / raw API response are unaffected regardless (they always read the persisted, un-enriched content).
 
 ---
 
@@ -440,6 +445,8 @@ Phase 1 is explicitly single-language and single-market (`BRD.md` §9: "Multi-la
 | **Backward Compatibility** | `DATABASE.md` §13 Open Question 4 notes that no confirmed policy yet exists for whether older-schema reports are migrated forward or rendered as-is indefinitely. This document takes no position beyond flagging that any future Template Version change must explicitly state whether it applies retroactively to already-generated reports or only to newly-generated ones — silence on this point is not acceptable for any future revision of this document. |
 | **Future Extensions** | New sections (§15) should be additive to this document's structure — appended as new numbered sections with the same content contract (Purpose/Required Data/etc.) — rather than requiring renumbering or restructuring of existing sections, to keep historical reports' Template Version references meaningful. |
 
+**Template Version 1.0 → 1.1 (2026-07-29):** added the optional `Image` field to the Feature Section Template (§6) and corrected the running header's branding (`REPORT_DESIGN_SPEC.md` §19 v1.1 entry). **Not retroactive:** an already-`generated` `report_files` row (`DATABASE.md` §5.6) is never rewritten in place — it keeps whatever `template_version` it was actually rendered with, and remains a valid, unchanged artifact. Only a *newly triggered* generation (a first-time render, or a fresh retry of a `failed`/absent one, per `ARCHITECTURE.md` §10's "PDF generation is retryable on demand") produces a `1.1`-template PDF. A user who already downloaded a `1.0` report and later re-downloads without anything having invalidated the stored file will keep receiving that same `1.0` artifact, not a silently upgraded one — consistent with `report_files`' whole design as an independently-retryable, per-render artifact rather than a live view.
+
 ---
 
 ## 15. Future Extensibility
@@ -478,6 +485,10 @@ A generated report should satisfy every item below before being considered compl
 - [ ] Business rules from §11 (writing rules) are satisfied: no diagnosis language, no shaming language, no unsupported exaggeration anywhere in AI-generated copy.
 - [ ] Any Priority-tier recommendation or Alert/Flag Card is paired with the short inline disclaimer reminder (§5.2, §8).
 - [ ] Appendix (§5.18) glossary covers every specialized term used elsewhere in the report (score, confidence, priority tier, feature area names).
+- [ ] Where a feature-area Image (§6, v1.1) is present, it is a crop of the user's own photo, never a placeholder or stock image, and its caption is descriptive-only.
+- [ ] The running header shows the brand logo + wordmark and a short report title only — never the Report ID (§4/§8).
+- [ ] Report ID does not appear as visible text on any page, including the Cover — it is present only as PDF `/Subject` metadata (§4 v1.2 note).
+- [ ] The Cover page's logo + "MyFace" wordmark are sized as the single largest brand element on the page (§4 v1.2 note, `REPORT_DESIGN_SPEC.md` §3.2/§7.1).
 
 ---
 

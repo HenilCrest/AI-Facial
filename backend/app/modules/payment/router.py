@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -124,20 +124,31 @@ def create_checkout(
 @router.post("/webhook", status_code=status.HTTP_200_OK)
 async def receive_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
     handler: WebhookHandler = Depends(get_webhook_handler),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """`POST /api/v1/payments/webhook` (§8.9) — signature-verified, idempotent."""
+    """`POST /api/v1/payments/webhook` (§8.9) — signature-verified, idempotent.
+
+    On a succeeded checkout, unlocks the report and schedules CV + LLM
+    generation as a background task (pay-before-generation flow).
+    """
     if stripe_signature is None:
         raise UnauthorizedError("Missing Stripe-Signature header.")
 
     payload = await request.body()
     try:
-        handler.handle(payload, stripe_signature)
+        analysis_id = handler.handle(payload, stripe_signature)
     except WebhookMalformedPayloadError as exc:
         raise BadRequestError(str(exc)) from exc
     except WebhookSignatureError as exc:
         raise UnauthorizedError(str(exc)) from exc
+
+    if analysis_id is not None:
+        from app.modules.analysis.router import run_pipeline_in_background
+
+        background_tasks.add_task(run_pipeline_in_background, analysis_id, settings)
 
     return success_response(None, "Webhook processed.")
 

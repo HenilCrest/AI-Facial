@@ -8,9 +8,9 @@ pointed at R2's endpoint rather than an R2-specific client library.
 
 import boto3
 from botocore.client import Config as BotoConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
-from app.core.storage.base import StorageBackend
+from app.core.storage.base import StorageBackend, StorageError
 
 PRESIGNED_URL_EXPIRY_SECONDS = 3600  # 1 hour — short-lived, re-requested by callers as needed.
 
@@ -41,12 +41,18 @@ class R2Storage(StorageBackend):
         )
 
     def save(self, key: str, data: bytes) -> str:
-        self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
+        try:
+            self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"Could not write {key!r} to R2 storage.") from exc
         return key
 
     def read(self, storage_reference: str) -> bytes:
-        response = self._client.get_object(Bucket=self._bucket, Key=storage_reference)
-        return response["Body"].read()
+        try:
+            response = self._client.get_object(Bucket=self._bucket, Key=storage_reference)
+            return response["Body"].read()
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"Could not read {storage_reference!r} from R2 storage.") from exc
 
     def get_url(self, storage_reference: str) -> str:
         return self._client.generate_presigned_url(

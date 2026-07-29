@@ -129,7 +129,9 @@ Every report field ultimately descends from one of six logical sources. This sec
 | **Owner** | User (the person submitting their own photo). |
 | **Availability** | Required before analysis can start (`API_SPEC.md` §8.6 validation rules — `uploaded_image_id` must reference an image with `validation_status = 'valid'`). |
 | **Reliability** | Variable — lighting, angle, resolution, and occlusion (hair, glasses, facial hair) all affect what downstream stages can reliably extract. This is *why* CV measurements and AI observations are always optional/best-effort rather than guaranteed (§11). |
-| **Dependencies** | None — this is the pipeline's entry point. Report content never reads this source directly; it only reads what CV/AI derived *from* it. |
+| **Dependencies** | None — this is the pipeline's entry point. |
+
+**Amended v1.1 (2026-07-29):** report content is no longer limited to reading only what CV/AI *derived* from this source — the Report Module (`backend/app/modules/report/image_crops.py`) now reads the original photo bytes directly at render time, to produce each feature area's Image field (§5). This re-runs landmark detection against the *already-validated* photo (a read-only operation against the Upload module's stored file, via the same storage abstraction `ARCHITECTURE.md` §4.11 defines) rather than requiring `facial_analyses.measurements` to persist raw landmark coordinates, which it does not — see §3.3 for why. This is the one exception to "report content only reads derived output"; it does not change this source's Purpose/Owner/Availability/Reliability rows above.
 
 ### 3.2 Questionnaire Responses
 
@@ -151,6 +153,8 @@ Every report field ultimately descends from one of six logical sources. This sec
 | **Reliability** | High for what it does produce (deterministic, repeatable) but narrow in scope — it produces *measurements*, never narrative, scores, or recommendations. `REPORT_TEMPLATE.md` §6 is explicit that a Measurements value is "never presented as a diagnostic/clinical value; always framed as a descriptive measurement." |
 | **Dependencies** | Uploaded Images (§3.1); a valid, landmark-detectable face. |
 
+**Note on raw landmarks (v1.1):** only the *derived ratios* shown above (`FacialMeasurements` — symmetry score, width ratios, etc.) are persisted to `facial_analyses.measurements`. The raw per-point landmark coordinates the CV stage computes them from are not persisted anywhere — they exist only transiently during the Analysis pipeline run (Phase 8). The Report Module's per-feature Image field (§5) needs those raw points back, so it re-runs the same deterministic landmark detection against the original photo at render time rather than requiring a schema change to persist them; see §3.1's v1.1 amendment.
+
 ### 3.4 AI Generated Analysis
 
 | Aspect | Definition |
@@ -160,6 +164,8 @@ Every report field ultimately descends from one of six logical sources. This sec
 | **Availability** | Populated once the AI stage completes (`DATABASE.md` §5.4: `analysis_content` "populated once AI stage completes"); the row's overall `status` only reaches `completed` once this stage finishes successfully (`API_SPEC.md` §8.7). |
 | **Reliability** | Generative and non-deterministic — this is precisely why a `Confidence` field exists per feature (`REPORT_TEMPLATE.md` §6) and why the pipeline validates AI output "against the report schema" before persisting it (`API_SPEC.md` §11's sequence diagram). |
 | **Dependencies** | Computer Vision Measurements (§3.3) and Questionnaire Responses (§3.2) — the AI stage's prompt is explicitly built from both (`ARCHITECTURE.md` §6, `ONBOARDING_QUESTIONNAIRE_SPEC.md` §5's AI Prompt Mapping Table). |
+
+**Relationship to §3.7 (v1.3):** this source's output (specifically the `summary` field) is the required starting point §3.7's optional enrichment step expands from — §3.7 is additive to, and never a substitute for, this source. A report renders correctly from this source alone; §3.7 is a pure enhancement layer on top.
 
 ### 3.5 Application Metadata / System Configuration
 
@@ -180,6 +186,18 @@ Every report field ultimately descends from one of six logical sources. This sec
 | **Availability** | Only computable once its full set of inputs exists — an Overall Score cannot be computed from 8 of 11 feature scores as if it were 11 (§11 defines the fallback). |
 | **Reliability** | Inherits the reliability of its weakest input; a derived value is never more trustworthy than the least trustworthy value that feeds it. |
 | **Dependencies** | Explicitly enumerated per derived value in §9. |
+
+### 3.7 AI Content Enrichment (Optional, Google Gemini) — added v1.3
+
+| Aspect | Definition |
+|---|---|
+| **Purpose** | Expands the terse `summary` each feature area already has (from §3.4) into the fuller field set `REPORT_TEMPLATE.md` §6 describes (`observations`, `strengths`, `weaknesses`, `recommendations`, `confidence`) — for the PDF render only. |
+| **Owner** | `backend/app/modules/report/enrichment.py` (Report Module) — a distinct owner from AI Generated Analysis (§3.4), which is owned by the Analysis module (Phase 8). |
+| **Availability** | Fully optional, at two levels: (1) only attempted when `Settings.gemini_api_key` is configured — unset by default; (2) even when attempted, a failure (network, timeout, malformed response, both the initial attempt and its one retry) silently falls back to the unenriched content rather than blocking generation. |
+| **Reliability** | Generative and non-deterministic, same posture as §3.4 — but explicitly *not* trusted as a replacement for §3.4's content: it is grounded in (required to reference, not contradict) the existing summary and measurements, never asked to invent an independent analysis. Schema-validated identically to §3.4's output before use (`enrichment.py::_validate_response`). |
+| **Dependencies** | AI Generated Analysis (§3.4, the existing summary it expands), Computer Vision Measurements (§3.3, for grounding), Questionnaire Responses (§3.2, for personalization context). |
+| **Data sent to Google** | The existing per-feature summaries, the geometric measurement ratios, and the questionnaire responses — never the raw uploaded photo. This is a real, client-confirmed exception to the self-hosted-only AI-layer decision (`ARCHITECTURE.md` §15 item 8), scoped narrowly to this one optional call site. |
+| **Never affects** | `facial_analyses.analysis_content` (never written back to — the enriched content exists only for the one PDF render that produced it), the on-screen report (`GET /api/v1/reports/{id}`, which always reads the persisted, un-enriched content directly), or the Analysis module's own pipeline (Phase 8, `analysis/ai/*`, completely untouched). |
 
 ---
 
@@ -221,6 +239,7 @@ All 11 feature areas (Hair, Eyebrows, Eyes, Nose, Cheeks, Jaw, Lips, Chin, Skin,
 | Field (from `REPORT_TEMPLATE.md` §6) | Required Data | Optional Data | Questionnaire Inputs | Computer Vision Inputs | AI Generated Outputs | Final Report Field | Business Rules | Dependencies | Fallback Rules |
 |---|---|---|---|---|---|---|---|---|---|
 | **Header** | Feature area's full name | Priority badge | `q_concern_areas` (determines badge) | — | — | Static label + conditional badge | Full name only, matching Radar Chart axis labels (`REPORT_TEMPLATE.md` §6) | Radar Chart axis naming (§4) | Badge simply absent if area wasn't flagged — never a placeholder badge. |
+| **Image** *(added v1.1)* | — | A close-up crop of this feature area from the user's own photo | — | Yes — a landmark-derived bounding box, re-detected at render time (not sourced from the persisted `measurements`; see §3.3's note) | — | Embedded image + caption | Never a stock/generic image; approximate framing for the 7 areas with no dedicated landmarks (`REPORT_DESIGN_SPEC.md` §10.1) | Uploaded Images (§3.1, read directly — the one exception to "CV/AI-derived only") | Omitted if the photo can't be re-read or re-detection fails — the rest of the section still renders (§11). |
 | **Overall Score** | One numeric/graded value | — | — | — | Yes — this is an AI-computed output, informed by CV measurements where present | Score/Progress component value | Same scale convention across all 11 areas + Radar Chart + Overall Score (§9) | Feeds Radar Chart, Overall Score (§4) | If genuinely uncomputable, the feature is flagged as "not yet available" rather than defaulting to zero (§11). |
 | **Measurements** | — | CV-derived metric, where produced | — | Yes — sole source | No — CV output is surfaced as-is, only formatted for display, never restated by the AI as a separate claim | Supporting-evidence value | Never framed as diagnostic/clinical (`REPORT_TEMPLATE.md` §6) | None | Omitted entirely when landmarks weren't confidently detected for this feature (§11) — Observations may still render independently. |
 | **Observations** | Narrative description | — | Relevant `q_concern_detail_*`, feature-specific questionnaire fields (§4) feed emphasis/detail | Informs AI narrative when available, but not required for AI to produce Observations | Yes — primary source | Narrative text | Evidence-first; describes what's observed, not merely concluded (`REPORT_TEMPLATE.md` §6) | Loosely informed by Measurements when present | If CV Measurements are absent, Observations still renders from the photo generally where the AI stage can support it (§11, mirrors `REPORT_TEMPLATE.md` §12). |
@@ -357,6 +376,8 @@ This section consolidates every fallback rule referenced piecemeal in §4–§7 
 | **Some feature scores unavailable** | Overall Score and Radar Chart compute from whatever complete feature scores exist; a genuinely unavailable score is flagged as such, never plotted as zero (zero would misrepresent "no data" as "worst possible finding"). | `REPORT_TEMPLATE.md` §12, §9 (this document). |
 | **Metadata unavailable (e.g., no display name captured)** | Falls back to a defined neutral value (e.g., "Your Report") rather than an empty or malformed field. | `REPORT_TEMPLATE.md` §3. |
 | **Zero Priority/Recommended-tier recommendations exist** | The Overall Recommendations section still renders, leading with Strengths instead of an empty priority list. | `REPORT_TEMPLATE.md` §5.16. |
+| **Feature-area Image unavailable *(added v1.1)*** — the original photo can't be re-read, or landmark re-detection finds no single face | That feature section (or, in the photo-unreadable case, every feature section) simply renders without an Image; every other field in the section is unaffected. Never a broken layout, a placeholder graphic, or a blocked report — this is the single largest-blast-radius fallback in this table (it can affect all 11 areas at once, unlike a per-feature CV measurement gap), so it's treated with the same "degrade, never break" posture rather than an escalated one. | `REPORT_TEMPLATE.md` §6, §12; `REPORT_DESIGN_SPEC.md` §10.1. |
+| **Gemini enrichment unavailable or fails *(added v1.3)*** — `GEMINI_API_KEY` unset, the API is unreachable, times out, or returns a malformed response after its one retry | The report renders exactly as it would have before this feature existed — the original, un-enriched `analysis_content` (§3.4). This is not a degraded state at all from the reader's perspective; it's simply the report's default, always-correct baseline. Every report is fully complete and coherent with zero enrichment, by design (§3.7). | `REPORT_TEMPLATE.md` §12; §3.7 (this document); `enrichment.py::enrich_analysis_content`. |
 
 **Governing principle (carried unchanged from `REPORT_TEMPLATE.md` §12):** the report must never look "broken." Every fallback above degrades gracefully into still-readable, honestly-labeled content — never a blank section, a placeholder Lorem-ipsum-style value, or a silently fabricated finding.
 
@@ -450,3 +471,4 @@ Archived
 - [ ] Every section can still render independently under the Missing Data Strategy (§11) without the report appearing broken.
 - [ ] Missing/branch-skipped/low-confidence data is handled gracefully and distinctly from one another (§11 explicitly separates "missing" from "designed skip").
 - [ ] This document introduces no JSON Schema, SQL, API contract, or rendering logic — all such detail remains the responsibility of `DATABASE.md`, `API_SPEC.md`, and `REPORT_DESIGN_SPEC.md` respectively (§1.3).
+- [ ] The one exception to "report content only reads CV/AI-derived output" (the Image field's direct read of Uploaded Images, §3.1 v1.1 amendment) is called out explicitly, not left implicit.

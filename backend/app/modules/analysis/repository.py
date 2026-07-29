@@ -61,6 +61,26 @@ class FacialAnalysisRepository:
         """
         return self._db.get(FacialAnalysis, analysis_id)
 
+    def list_by_user(
+        self, user_id: uuid.UUID, page: int, page_size: int
+    ) -> tuple[list[FacialAnalysis], int]:
+        """Return a page of `user_id`'s analyses, most-recent-first, plus the total count.
+
+        Backs `GET /api/v1/reports` (`API_SPEC.md` §8.11, TASK-10.5) via the
+        `(user_id, created_at DESC)` composite index already defined on this
+        model — both locked and unlocked analyses are included; the payment
+        gate is enforced only by the detail/download endpoints, not this list.
+        """
+        base_query = self._db.query(FacialAnalysis).filter(FacialAnalysis.user_id == user_id)
+        total = base_query.count()
+        items = (
+            base_query.order_by(FacialAnalysis.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return items, total
+
     def mark_processing(self, analysis: FacialAnalysis) -> FacialAnalysis:
         """Transition `pending -> processing` (start of the CV stage).
 

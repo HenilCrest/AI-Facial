@@ -51,21 +51,26 @@ class PaymentService:
         self._currency = currency
 
     def create_checkout(self, user_id: uuid.UUID, facial_analysis_id: uuid.UUID) -> CheckoutResult:
-        """Create a Checkout Session for a completed analysis (§8.8).
+        """Create a Checkout Session for an unpaid analysis (§8.8).
 
         Raises:
             NotFoundError: No analysis exists with that id.
             ForbiddenError: The analysis exists but belongs to someone else.
-            ConflictError: The analysis isn't `completed` yet, or a
-                `succeeded` payment already exists for it.
+            ConflictError: The analysis already failed, is mid-generation, or
+                a `succeeded` payment already exists for it.
         """
         analysis = self._analysis_repository.get_by_id(facial_analysis_id)
         if analysis is None:
             raise NotFoundError("No analysis was found with that id.")
         if analysis.user_id != user_id:
             raise ForbiddenError("You do not have access to this analysis.")
-        if analysis.status != "completed":
-            raise ConflictError("The analysis has not completed yet.")
+        # Pay-before-generation: checkout is allowed while the row is still
+        # `pending` (no CV/LLM yet). Reject only terminal/in-flight states
+        # that shouldn't open a new Stripe session.
+        if analysis.status in {"processing", "failed"}:
+            raise ConflictError(
+                "This analysis cannot be paid for in its current state. Please start a new analysis."
+            )
         if self._payment_repository.has_succeeded_payment(analysis.id):
             raise ConflictError("This analysis has already been paid for.")
 

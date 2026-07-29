@@ -72,6 +72,41 @@ _SYMMETRY_PAIRS = (
     (_FACE_EDGE_A, _FACE_EDGE_B),
 )
 
+# Public re-export of the semantic indices above, so other modules that
+# need raw landmark points (rather than the derived ratios below) can
+# reuse the *same already-audited* indices instead of re-guessing/
+# duplicating them and risking drift (`CLAUDE.md` §5 DRY). Current
+# consumer: `report/image_crops.py`, which re-runs detection against the
+# original photo to derive a per-feature-area crop for the PDF — the raw
+# points themselves are never persisted (only the ratios in
+# `FacialMeasurements` are), so this is the only way to get them back.
+LANDMARK_INDICES: dict[str, int] = {
+    "forehead_top": _FOREHEAD_TOP,
+    "chin_bottom": _CHIN_BOTTOM,
+    "face_edge_a": _FACE_EDGE_A,
+    "face_edge_b": _FACE_EDGE_B,
+    "jaw_a": _JAW_A,
+    "jaw_b": _JAW_B,
+    "chin_width_a": _CHIN_WIDTH_A,
+    "chin_width_b": _CHIN_WIDTH_B,
+    "eye_a_outer": _EYE_A_OUTER,
+    "eye_a_inner": _EYE_A_INNER,
+    "eye_b_outer": _EYE_B_OUTER,
+    "eye_b_inner": _EYE_B_INNER,
+    "eyebrow_a_top": _EYEBROW_A_TOP,
+    "eyebrow_b_top": _EYEBROW_B_TOP,
+    "nose_bridge_top": _NOSE_BRIDGE_TOP,
+    "nose_tip": _NOSE_TIP,
+    "nose_alar_a": _NOSE_ALAR_A,
+    "nose_alar_b": _NOSE_ALAR_B,
+    "mouth_corner_a": _MOUTH_CORNER_A,
+    "mouth_corner_b": _MOUTH_CORNER_B,
+    "upper_lip_top": _UPPER_LIP_TOP,
+    "upper_lip_bottom": _UPPER_LIP_BOTTOM,
+    "lower_lip_top": _LOWER_LIP_TOP,
+    "lower_lip_bottom": _LOWER_LIP_BOTTOM,
+}
+
 
 class FacialThirds(TypedDict):
     """Classic facial-proportion analysis: forehead / mid-face / lower-face

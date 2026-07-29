@@ -22,9 +22,9 @@ from collections.abc import Callable
 from typing import Any
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
-from app.core.storage.base import StorageBackend
+from app.core.storage.base import StorageBackend, StorageError
 from app.db.models.facial_analysis import FacialAnalysis
-from app.modules.analysis.ai.llm_client import LLMClient
+from app.modules.analysis.ai.llm_factory import LLMGenerator
 from app.modules.analysis.ai.prompt_builder import build_prompt
 from app.modules.analysis.ai.response_validator import validate_response
 from app.modules.analysis.ai.retry import (
@@ -33,7 +33,7 @@ from app.modules.analysis.ai.retry import (
     call_with_retry,
 )
 from app.modules.analysis.cv.opencv_service import FacialMeasurements
-from app.modules.analysis.cv.pipeline import CVError, run_cv_pipeline
+from app.modules.analysis.cv.pipeline import CVError, ModelNotAvailableError, run_cv_pipeline
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.questionnaire.repository import QuestionnaireRepository
 from app.modules.upload.repository import UploadedImageRepository
@@ -50,7 +50,7 @@ class AnalysisService:
         questionnaire_repository: QuestionnaireRepository,
         image_repository: UploadedImageRepository,
         storage: StorageBackend,
-        llm_client: LLMClient,
+        llm_client: LLMGenerator,
         retry_backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
         retry_sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -127,34 +127,75 @@ class AnalysisService:
             logger.error("Analysis pipeline invoked for missing id: %s", analysis_id)
             return
 
+        # Pipeline is deferred until after Stripe payment succeeds. Webhook
+        # retries must not re-enter CV/LLM once work has already started or
+        # finished (`pending` is the only eligible starting state).
+        if analysis.status != "pending":
+            logger.info(
+                "Analysis %s: skipping pipeline (status=%s).",
+                analysis_id,
+                analysis.status,
+            )
+            return
+
         self._analysis_repository.mark_processing(analysis)
         logger.info("Analysis %s: CV stage starting.", analysis_id)
 
         try:
             measurements = self._run_cv_stage(analysis.uploaded_image_id)
-        except CVError:
+        except ModelNotAvailableError:
+            # An ops/deployment misconfiguration (missing model asset), not
+            # a per-request failure — logged at `error` rather than
+            # `warning` so it doesn't blend in with ordinary CV failures,
+            # even though the analysis row's outcome is the same either way.
+            logger.error(
+                "Analysis %s: CV stage failed — model asset unavailable (deployment issue).",
+                analysis_id,
+                exc_info=True,
+            )
+            self._analysis_repository.mark_failed(analysis)
+            return
+        except (CVError, StorageError, RuntimeError):
+            # `StorageError`/`RuntimeError` cover the CV stage's own
+            # defensive lookups (missing image row, unreadable storage
+            # object) — without this, either would escape untyped and
+            # leave the analysis stuck at `processing` forever instead of
+            # transitioning to `failed` (`ARCHITECTURE.md` §10: no
+            # ambiguous pipeline state).
             logger.warning("Analysis %s: CV stage failed.", analysis_id, exc_info=True)
             self._analysis_repository.mark_failed(analysis)
             return
 
         logger.info("Analysis %s: CV stage complete; LLM stage starting.", analysis_id)
 
-        questionnaire_responses = self._get_questionnaire_responses(
-            analysis.questionnaire_response_id
-        )
-        prompt = build_prompt(measurements, questionnaire_responses)
-
-        def attempt() -> dict[str, Any]:
-            raw_text = self._llm_client.generate(prompt.text)
-            return validate_response(raw_text)
-
         try:
+            questionnaire_responses = self._get_questionnaire_responses(
+                analysis.questionnaire_response_id
+            )
+            prompt = build_prompt(measurements, questionnaire_responses)
+
+            def attempt() -> dict[str, Any]:
+                raw_text = self._llm_client.generate(prompt.text)
+                return validate_response(raw_text)
+
             analysis_content = call_with_retry(
                 attempt, backoff_seconds=self._retry_backoff_seconds, sleep=self._retry_sleep
             )
         except LLMStageExhaustedError:
             logger.warning(
                 "Analysis %s: LLM stage exhausted its retry.", analysis_id, exc_info=True
+            )
+            self._analysis_repository.mark_failed(analysis)
+            return
+        except Exception:  # noqa: BLE001 - last-resort stage boundary; see docstring
+            # Same rationale as the CV stage's broadened catch above: a
+            # `RuntimeError` from `_get_questionnaire_responses`'s defensive
+            # lookup, or any other unexpected failure while building the
+            # prompt or calling the LLM, must still transition the analysis
+            # to `failed` rather than escape to the generic background-task
+            # handler with no status update.
+            logger.error(
+                "Analysis %s: LLM stage failed unexpectedly.", analysis_id, exc_info=True
             )
             self._analysis_repository.mark_failed(analysis)
             return

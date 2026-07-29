@@ -1,6 +1,6 @@
 // Component tests for CheckoutButton (TASK-9.7): calls the checkout service
 // and redirects the browser, or shows a retryable error on failure.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { CheckoutButton } from "../CheckoutButton";
 import { ApiError } from "@/services/apiClient";

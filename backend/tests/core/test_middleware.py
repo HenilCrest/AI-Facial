@@ -12,13 +12,13 @@ def test_cors_preflight_allows_configured_frontend_origin() -> None:
     response = client.options(
         "/health",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": "http://localhost:3001",
             "Access-Control-Request-Method": "GET",
         },
     )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
 
 
 def test_cors_rejects_an_unconfigured_origin() -> None:

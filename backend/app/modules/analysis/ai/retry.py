@@ -6,12 +6,15 @@ failure, surface a 'analysis failed, please retry' state." Exactly one
 retry — never an unbounded loop; a second failure is terminal.
 """
 
+import logging
 import time
 from collections.abc import Callable
 from typing import TypeVar
 
 from app.modules.analysis.ai.llm_client import LLMError
 from app.modules.analysis.ai.response_validator import InvalidLLMResponseError
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -54,6 +57,7 @@ def call_with_retry(
     try:
         return attempt()
     except _RETRYABLE_EXCEPTIONS:
+        logger.warning("LLM stage: initial attempt failed, retrying once.", exc_info=True)
         sleep(backoff_seconds)
         try:
             return attempt()

@@ -6,13 +6,17 @@ runs synchronously here within the request, matching the lean, no
 queue/background-infra-yet posture for Phase 1 (`ARCHITECTURE.md` §12).
 """
 
+import logging
 import uuid
 
-from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.exceptions import AppError, ForbiddenError, NotFoundError
+from app.core.storage.base import StorageError
 from app.db.models.uploaded_image import UploadedImage
 from app.modules.upload.repository import UploadedImageRepository
 from app.modules.upload.storage import ImageStorage
 from app.modules.upload.validators import check_content_sanity, strip_exif, validate_upload
+
+logger = logging.getLogger(__name__)
 
 
 class UploadService:
@@ -39,12 +43,19 @@ class UploadService:
                 — blocks the request outright, no row is created.
             UnsupportedMediaTypeError: The file format isn't accepted
                 (`415`) — blocks the request outright, no row is created.
+            AppError: The storage backend write failed (`500`) — logged
+                here with the failing user/module context before the
+                generic client-facing message is returned.
         """
         image = validate_upload(data, declared_mime_type)
         rejection_reason = check_content_sanity(image)
         clean_bytes = strip_exif(image, declared_mime_type)
 
-        storage_reference = self._storage.save(user_id, declared_mime_type, clean_bytes)
+        try:
+            storage_reference = self._storage.save(user_id, declared_mime_type, clean_bytes)
+        except StorageError:
+            logger.error("Upload for user %s: storage write failed.", user_id, exc_info=True)
+            raise AppError("The uploaded image could not be stored. Please try again.") from None
 
         return self._repository.create(
             user_id=user_id,

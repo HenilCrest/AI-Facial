@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/services/apiClient";
 import { paymentService } from "@/services/paymentService";
 
@@ -17,6 +18,7 @@ export interface CheckoutButtonProps {
 export function CheckoutButton({ facialAnalysisId }: CheckoutButtonProps) {
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { showError } = useToast();
 
   async function handleClick(): Promise<void> {
     setError(null);
@@ -27,9 +29,10 @@ export function CheckoutButton({ facialAnalysisId }: CheckoutButtonProps) {
       window.location.href = checkoutUrl;
     } catch (cause) {
       setIsRedirecting(false);
-      setError(
-        cause instanceof ApiError ? cause.message : "Unable to start checkout. Please try again.",
-      );
+      const message =
+        cause instanceof ApiError ? cause.message : "Unable to start checkout. Please try again.";
+      setError(message);
+      showError(message);
     }
   }
 

@@ -4,16 +4,16 @@ import userEvent from "@testing-library/user-event";
 import { AnalysisStatus } from "../AnalysisStatus";
 
 describe("AnalysisStatus", () => {
-  it("shows a pending message", () => {
+  it("shows a pending/checkout message", () => {
     render(<AnalysisStatus status="pending" onRetry={jest.fn()} />);
 
-    expect(screen.getByText(/queued/i)).toBeInTheDocument();
+    expect(screen.getByText(/preparing checkout/i)).toBeInTheDocument();
   });
 
-  it("shows a processing message", () => {
+  it("shows a processing/generation message", () => {
     render(<AnalysisStatus status="processing" onRetry={jest.fn()} />);
 
-    expect(screen.getByText(/analyzing your photo/i)).toBeInTheDocument();
+    expect(screen.getByText(/generating your report/i)).toBeInTheDocument();
   });
 
   it("shows the failure reason and a retry action on failure", async () => {

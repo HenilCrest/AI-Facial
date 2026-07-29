@@ -8,6 +8,16 @@ object store) can be swapped without touching calling code (TASK-3.4).
 from abc import ABC, abstractmethod
 
 
+class StorageError(Exception):
+    """A storage backend operation failed (I/O or provider error).
+
+    Raised by concrete `StorageBackend` implementations instead of letting
+    a backend-specific exception (`OSError`, `botocore.exceptions.ClientError`,
+    etc.) leak to callers — so module-level code can catch one type
+    regardless of which backend is configured (`ARCHITECTURE.md` §4.11).
+    """
+
+
 class StorageBackend(ABC):
     """Backend-agnostic file storage contract.
 

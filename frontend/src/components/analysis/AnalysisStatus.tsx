@@ -1,20 +1,25 @@
 // Analysis processing/loading/failed state component (TASK-8.13).
-// Renders the three non-completed states from GET /api/v1/analysis/{id}
-// (§8.7) — AnalysisPreview.tsx handles the `completed` state separately.
+// Covers: waiting for Stripe, generating the report after payment, and
+// failure. Payment redirect UX lives in `analysis/[id]/page.tsx`.
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 
 export interface AnalysisStatusProps {
-  status: "pending" | "processing" | "failed";
+  status: "pending" | "processing" | "redirecting" | "generating" | "failed";
   failureReason?: string;
   onRetry: () => void;
 }
 
-const MESSAGE_BY_STATUS: Record<"pending" | "processing", string> = {
-  pending: "Your analysis is queued and will begin shortly...",
-  processing: "Analyzing your photo — this can take a minute...",
+const MESSAGE_BY_STATUS: Record<
+  "pending" | "processing" | "redirecting" | "generating",
+  string
+> = {
+  pending: "Preparing checkout...",
+  processing: "Generating your report — this can take a minute...",
+  redirecting: "Redirecting you to secure checkout...",
+  generating: "Payment confirmed — generating your report...",
 };
 
 export function AnalysisStatus({ status, failureReason, onRetry }: AnalysisStatusProps) {

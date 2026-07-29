@@ -1,5 +1,9 @@
 // Generic interval-poll-until-terminal-status hook (TASK-4.4), reused by
-// Analysis (TASK-8.13), Payment (TASK-9.8), and Report-download (TASK-10.9) polling.
+// Analysis (TASK-8.13) and Payment (TASK-9.8) polling. Report-download
+// (TASK-10.10) uses its own retry loop instead (`report/DownloadButton.tsx`)
+// since a repeatable "click to download again" trigger needs to re-arm
+// after reaching a terminal state, which this hook's single-lifecycle
+// `data`/`isTerminal` gate doesn't support without remounting.
 "use client";
 
 import { useEffect, useRef, useState } from "react";
