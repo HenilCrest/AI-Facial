@@ -1,4 +1,4 @@
-// Component tests for AnalysisPreview (TASK-8.13).
+// Component tests for AnalysisPreview (TASK-8.13; CTA wiring TASK-9.7).
 import { render, screen } from "@testing-library/react";
 import { AnalysisPreview } from "../AnalysisPreview";
 
@@ -8,6 +8,7 @@ describe("AnalysisPreview", () => {
       <AnalysisPreview
         preview={{ overall_summary: "Your analysis is ready." }}
         isUnlocked={false}
+        facialAnalysisId="analysis-1"
       />,
     );
 
@@ -16,14 +17,24 @@ describe("AnalysisPreview", () => {
 
   it("shows the unlock CTA when not unlocked", () => {
     render(
-      <AnalysisPreview preview={{ overall_summary: "..." }} isUnlocked={false} />,
+      <AnalysisPreview
+        preview={{ overall_summary: "..." }}
+        isUnlocked={false}
+        facialAnalysisId="analysis-1"
+      />,
     );
 
     expect(screen.getByRole("button", { name: "Unlock your full report" })).toBeInTheDocument();
   });
 
   it("hides the unlock CTA once already unlocked", () => {
-    render(<AnalysisPreview preview={{ overall_summary: "..." }} isUnlocked={true} />);
+    render(
+      <AnalysisPreview
+        preview={{ overall_summary: "..." }}
+        isUnlocked={true}
+        facialAnalysisId="analysis-1"
+      />,
+    );
 
     expect(
       screen.queryByRole("button", { name: "Unlock your full report" }),
@@ -35,6 +46,7 @@ describe("AnalysisPreview", () => {
       <AnalysisPreview
         preview={{ overall_summary: "Your analysis is ready." }}
         isUnlocked={false}
+        facialAnalysisId="analysis-1"
       />,
     );
 

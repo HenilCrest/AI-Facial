@@ -29,11 +29,11 @@ class Settings(BaseSettings):
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     llm_runtime_url: str | None = None
-    # Small, low-resource default model (TASK-8.6 checkpoint) — the actual
-    # feasibility spike on the target Replit tier is still pending (see
-    # `analysis/ai/llm_client.py` module docstring); tunable here without a
-    # code change once that's validated.
-    llm_model_name: str = "llama3.2:1b"
+    # TASK-8.6 checkpoint — promoted from llama3.2:1b to llama3.2:3b after a
+    # real quality comparison (see `analysis/ai/llm_client.py` module
+    # docstring); the feasibility spike on the target Replit tier is still
+    # pending. Tunable here without a code change.
+    llm_model_name: str = "llama3.2:3b"
 
     # Logging (TASK-3.2).
     log_level: str = "INFO"
@@ -48,6 +48,18 @@ class Settings(BaseSettings):
     rate_limit_analysis_window_seconds: int = 60
     rate_limit_checkout_max_requests: int = 10
     rate_limit_checkout_window_seconds: int = 60
+
+    # Payment (Phase 9). Frontend origin Stripe redirects back to after
+    # checkout (TASK-9.3); defaults to the local Next.js dev server, matching
+    # `cors_allowed_origins`' default.
+    frontend_base_url: str = "http://localhost:3000"
+    # 🔵 Report unlock price: no source document (BRD/PRD/API_SPEC) confirms
+    # an exact amount — a genuine gap, not an oversight (CLAUDE.md §3.2 "on
+    # silence"). A conservative placeholder is used, tunable here without a
+    # code change, matching the treatment of other unconfirmed thresholds
+    # (`rate_limit_*` above); confirm the real price before launch.
+    report_unlock_amount_cents: int = 1999
+    report_unlock_currency: str = "USD"
 
     # File storage (TASK-3.4) — local filesystem root used as the fallback
     # storage backend when Cloudflare R2 isn't configured (e.g. local dev).

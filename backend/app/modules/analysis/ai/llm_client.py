@@ -8,29 +8,38 @@ plain HTTP API well-suited to Replit's "the LLM runtime may be self-hosted
 within Replit or run as a separate process" posture (`ARCHITECTURE.md`
 §13) without requiring the FastAPI process itself to load model weights.
 
-**Checkpoint status — spike run 2026-07-28 against a local Ollama
-instance (CPU-only, no GPU; `ollama ps` reported the loaded model at
-~1.45GB resident, `size_vram: 0`):** a single `llama3.2:1b` generation
-against the pipeline's actual ~1.7KB constructed prompt took **57–68
-seconds end-to-end**, cold or warm — this developer's machine, not
-confirmed to represent the target Replit tier, but the first real
-measurement this checkpoint has. `DEFAULT_TIMEOUT_SECONDS` below is set
-with headroom above that observed range. **Still open:** whether Replit's
-actual hosting tier performs comparably (TASK-13.3) — CPU-only inference
-in this ~1-2 minute range is workable for a single-request-per-analysis
-flow but would not tolerate concurrent analyses well on modest hardware;
-revisit `DEFAULT_MODEL`/timeout or move to queued processing if Replit's
-tier is slower than this baseline (`ARCHITECTURE.md` §8's documented
-fallback — never a silent switch to a paid hosted API).
+**Checkpoint status — spikes run 2026-07-28 against a local Ollama
+instance (CPU-only, no GPU; `size_vram: 0` in every `ollama ps` reading):**
+
+- `llama3.2:1b` (~1.45GB resident): 57–68s per generation, fairly
+  consistent, but the output quality at 1B parameters is weak — generic,
+  shallow write-ups that don't feel like a real analysis.
+- `llama3.2:3b` (~2.56GB resident): **promoted to `DEFAULT_MODEL`** after
+  a real quality comparison — its output was coherent, referenced the
+  actual measurements and questionnaire answers, and passed schema
+  validation (all 11 sections, non-empty) on the first attempt. Latency
+  is noticeably more variable than 1B: observed 22s, 76s, and 113s across
+  three separate generations against the identical prompt. `DEFAULT_TIMEOUT_SECONDS`
+  is set with headroom above the slowest of those.
+
+This developer's machine is not confirmed to represent the target Replit
+tier — **still open** (TASK-13.3): re-run `python -m scripts.llm_feasibility_spike`
+there before trusting these numbers for production sizing. CPU-only
+inference in this range tolerates a single-request-per-analysis flow but
+not concurrent analyses on modest hardware; if Replit is slower than this
+baseline, the documented fallback is a smaller/quantized model (`llama3.2:1b`
+is the tested fallback) or deferred/queued processing — never a silent
+switch to a paid hosted API (`ARCHITECTURE.md` §8).
 """
 
 import httpx
 
-DEFAULT_MODEL = "llama3.2:1b"
-# 57-68s observed for a real generation on CPU-only local hardware (see
-# checkpoint note above) — set well above that so a legitimately slow but
-# successful generation isn't mistaken for an unavailable runtime.
-DEFAULT_TIMEOUT_SECONDS = 120.0
+DEFAULT_MODEL = "llama3.2:3b"
+# Slowest of three observed generations (22s/76s/113s) on CPU-only local
+# hardware (see checkpoint note above) was 113s — set with real headroom
+# above that so a legitimately slow but successful generation isn't
+# mistaken for an unavailable runtime.
+DEFAULT_TIMEOUT_SECONDS = 180.0
 
 
 class LLMError(Exception):
