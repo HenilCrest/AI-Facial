@@ -31,6 +31,9 @@ class TestGenerate:
             assert url == f"{RUNTIME_URL}/api/generate"
             assert json_body["prompt"] == "hello"
             assert json_body["stream"] is False
+            assert json_body["options"]["num_predict"] == 400
+            assert json_body["options"]["temperature"] == 0.3
+            assert json_body["keep_alive"] == "10m"
             return httpx.Response(200, json={"response": '{"hair": {"summary": "..."}}'})
 
         _patch_post(monkeypatch, handler)

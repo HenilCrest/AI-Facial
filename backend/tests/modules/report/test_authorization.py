@@ -50,6 +50,7 @@ def app(db_session: Session, tmp_path: Path) -> FastAPI:
             database_url="unused-in-these-tests",
             session_secret=TEST_SECRET,
             local_storage_root=str(tmp_path),
+            llm_runtime_url=None,
         )
 
     application.dependency_overrides[get_db] = _get_db

@@ -39,7 +39,15 @@ export function ReportView({ report }: ReportViewProps) {
         {FEATURE_AREAS.map(({ key, name }) => {
           const featureContent = content[key];
           if (!featureContent) return null;
-          return <FeatureSection key={key} name={name} content={featureContent} />;
+          return (
+            <FeatureSection
+              key={key}
+              reportId={report.id}
+              featureKey={key}
+              name={name}
+              content={featureContent}
+            />
+          );
         })}
       </div>
     </div>

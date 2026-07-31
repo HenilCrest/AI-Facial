@@ -166,7 +166,11 @@ class AnalysisService:
             self._analysis_repository.mark_failed(analysis)
             return
 
-        logger.info("Analysis %s: CV stage complete; LLM stage starting.", analysis_id)
+        logger.info(
+            "Analysis %s: CV stage complete; LLM stage starting (client=%s).",
+            analysis_id,
+            type(self._llm_client).__name__,
+        )
 
         try:
             questionnaire_responses = self._get_questionnaire_responses(

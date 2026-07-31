@@ -110,19 +110,28 @@ def run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> No
     from `POST /analysis` — so CV + LLM work only starts once payment is
     confirmed.
     """
+    print(f"[Pipeline] START analysis_id={analysis_id}", flush=True)
+    logger.info("Background pipeline starting for analysis %s", analysis_id)
     session = SessionLocal()
     try:
         backend = get_storage_backend(settings, settings.r2_images_bucket_name)
+        llm_client = build_analysis_llm(settings)
+        print(
+            f"[Pipeline] LLM client={type(llm_client).__name__} model={settings.llm_model_name}",
+            flush=True,
+        )
         service = AnalysisService(
             analysis_repository=FacialAnalysisRepository(session),
             questionnaire_repository=QuestionnaireRepository(session),
             image_repository=UploadedImageRepository(session),
             storage=backend,
-            llm_client=build_analysis_llm(settings),
+            llm_client=llm_client,
         )
         service.run_pipeline(analysis_id)
         session.commit()
+        print(f"[Pipeline] DONE analysis_id={analysis_id}", flush=True)
     except Exception:
+        print(f"[Pipeline] CRASH analysis_id={analysis_id}", flush=True)
         logger.exception("Analysis %s: background pipeline task crashed unexpectedly.", analysis_id)
         session.rollback()
     finally:

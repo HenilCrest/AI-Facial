@@ -16,6 +16,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.logging import pipeline_trace
 from app.db.models.payment import Payment
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.payment.repository import PaymentRepository
@@ -62,7 +63,7 @@ class WebhookHandler:
         self._payment_repository = payment_repository
         self._analysis_repository = analysis_repository
 
-    def handle(self, payload: bytes, signature_header: str) -> uuid.UUID | None:
+    def handle(self, payload: bytes, signature_header: str) -> UUID | None:
         """Verify `payload` and apply the event it carries, if any action is needed.
 
         Returns:
@@ -82,11 +83,33 @@ class WebhookHandler:
         except StripeSignatureVerificationError as exc:
             raise WebhookSignatureError(str(exc)) from exc
 
+        pipeline_trace(f"[Webhook] event type={event.type} id={event.id}")
+        logger.info("Webhook event type=%s id=%s", event.type, event.id)
+
+        # Only Checkout Session events carry a `cs_...` id we store on
+        # `payments.provider_checkout_session_id`. Other Stripe events
+        # (payment_intent.*, charge.*) use different object ids — looking
+        # them up as checkout sessions always misses and is noisy.
+        if event.type not in _SUCCESS_EVENT_TYPES | _FAILURE_EVENT_TYPES:
+            pipeline_trace(
+                f"[Webhook] ignoring unhandled type={event.type} (no unlock/generation)"
+            )
+            logger.info(
+                "Webhook event %s (type=%s) is not handled by this integration; acknowledging.",
+                event.id,
+                event.type,
+            )
+            return None
+
         session_object = event.data.object
         checkout_session_id = session_object.id
 
         payment = self._payment_repository.get_by_checkout_session_id(checkout_session_id)
         if payment is None:
+            pipeline_trace(
+                f"[Webhook] no payment row for checkout session {checkout_session_id} "
+                f"(type={event.type}) — acknowledging without unlock"
+            )
             logger.warning(
                 "Webhook event %s (type=%s) references unknown checkout session %s; "
                 "acknowledging without action.",
@@ -97,6 +120,10 @@ class WebhookHandler:
             return None
 
         if payment.status == "succeeded":
+            pipeline_trace(
+                f"[Webhook] duplicate for already-succeeded payment {payment.id} — "
+                "not re-running generation"
+            )
             logger.info(
                 "Webhook event %s is a duplicate delivery for already-succeeded payment %s; "
                 "acknowledging without reapplying.",
@@ -109,18 +136,14 @@ class WebhookHandler:
             return self._apply_success(event.id, payment, session_object)
         if event.type in _FAILURE_EVENT_TYPES:
             self._payment_repository.mark_failed(payment)
+            pipeline_trace(f"[Webhook] marked payment {payment.id} failed (type={event.type})")
             return None
 
-        logger.info(
-            "Webhook event %s (type=%s) is not handled by this integration; acknowledging.",
-            event.id,
-            event.type,
-        )
         return None
 
     def _apply_success(
         self, event_id: str, payment: Payment, session_object: Any
-    ) -> uuid.UUID | None:
+    ) -> UUID | None:
         analysis = self._analysis_repository.get_by_id(payment.facial_analysis_id)
         if analysis is None:
             # facial_analyses is a RESTRICT-on-delete FK target of payments

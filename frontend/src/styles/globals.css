@@ -1364,6 +1364,17 @@ body:has(.hero) .page-container {
   color: var(--color-bloom);
 }
 
+.feature-section__crop {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: var(--spacing-sm);
+  background: var(--color-mist);
+}
+
 .feature-section__observations {
   color: var(--color-ink);
 }
@@ -1388,4 +1399,67 @@ body:has(.hero) .page-container {
   font-size: var(--font-size-sm);
   color: var(--color-slate);
   font-style: italic;
+}
+
+/* ---------- Dashboard (TASK-11.2/11.3) ---------- */
+
+.dashboard-list__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.dashboard-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-mist);
+  border-radius: var(--radius-md);
+  background: var(--color-canvas);
+}
+
+.dashboard-item__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.dashboard-item__badge {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  padding: 2px var(--spacing-sm);
+  border-radius: var(--radius-full);
+}
+
+.dashboard-item__badge--unlocked {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 12%, var(--color-canvas));
+}
+
+.dashboard-item__badge--locked {
+  color: var(--color-slate);
+  background: var(--color-mist);
+}
+
+.dashboard-item__date {
+  color: var(--color-slate);
+  font-size: var(--font-size-sm);
+}
+
+.dashboard-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-lg);
+}
+
+.dashboard-pagination__status {
+  color: var(--color-slate);
+  font-size: var(--font-size-sm);
 }

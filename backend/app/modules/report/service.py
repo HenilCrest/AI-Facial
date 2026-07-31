@@ -23,9 +23,10 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.storage.base import StorageBackend, StorageError
 from app.db.models.facial_analysis import FacialAnalysis
 from app.db.models.report_file import ReportFile
+from app.modules.analysis.ai.schema import REQUIRED_FEATURE_KEYS
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.questionnaire.repository import QuestionnaireRepository
-from app.modules.report.enrichment import GeminiClient, enrich_analysis_content
+from app.modules.report.enrichment import SupportsGenerate, enrich_analysis_content
 from app.modules.report.image_crops import build_feature_crops
 from app.modules.report.pdf_generator import (
     TEMPLATE_VERSION,
@@ -72,7 +73,7 @@ class ReportService:
         image_repository: UploadedImageRepository,
         image_storage: StorageBackend,
         questionnaire_repository: QuestionnaireRepository,
-        gemini_client: GeminiClient | None = None,
+        enrichment_client: SupportsGenerate | None = None,
     ) -> None:
         self._analysis_repository = analysis_repository
         self._report_file_repository = report_file_repository
@@ -83,14 +84,15 @@ class ReportService:
         # Read-only here — the Upload module (Phase 7) owns writing to it.
         self._image_repository = image_repository
         self._image_storage = image_storage
-        # For Gemini content enrichment (enrichment.py) — the questionnaire
+        # For content enrichment (enrichment.py) — the questionnaire
         # context it grounds its prompt in. Read-only here, same posture
         # as `image_repository` above.
         self._questionnaire_repository = questionnaire_repository
-        # `None` when `Settings.gemini_api_key` isn't configured — the
-        # enrichment step is skipped entirely in that case (see
-        # `_build_pdf_content`), not attempted-and-failed.
-        self._gemini_client = gemini_client
+        # `None` when no local Ollama runtime is configured
+        # (`router.py::_build_enrichment_client`) — the enrichment step is
+        # skipped entirely in that case (see `_build_pdf_content`), not
+        # attempted-and-failed.
+        self._enrichment_client = enrichment_client
 
     def list_reports(
         self, user_id: uuid.UUID, page: int, page_size: int
@@ -159,6 +161,50 @@ class ReportService:
         except StorageError as exc:
             raise NotFoundError("The original photo is no longer available.") from exc
         return image_bytes, image.mime_type
+
+    def get_report_feature_photo(
+        self, user_id: uuid.UUID, analysis_id: uuid.UUID, feature_key: str
+    ) -> bytes:
+        """Return a close-up crop of `feature_key`'s region from the caller's
+        own uploaded photo, for that feature area's on-screen report section.
+
+        Reuses the same `image_crops.py::build_feature_crops` the PDF has
+        used since the post-Phase-10 image-crops change (`CLAUDE.md`
+        Project Context) — this is that same crop, exposed for the
+        on-screen report too rather than PDF-only. Gated identically to
+        `get_report_photo` (ownership + `is_unlocked`); not a separate
+        access rule.
+
+        Raises:
+            NotFoundError: No such analysis, it belongs to someone else,
+                `feature_key` isn't one of the 11 known areas, the original
+                image is no longer available, or a crop for this specific
+                area couldn't be computed (no face detected, degenerate
+                region, etc. — `build_feature_crops` never raises, it just
+                omits the key).
+            ForbiddenError: The analysis exists and is owned by the caller
+                but is not unlocked yet.
+        """
+        if feature_key not in REQUIRED_FEATURE_KEYS:
+            raise NotFoundError("Not a recognized feature area.")
+
+        analysis = self._get_owned_analysis_or_404(user_id, analysis_id)
+        if not analysis.is_unlocked:
+            raise ForbiddenError("This report has not been unlocked yet.")
+
+        image = self._image_repository.get_by_id(analysis.uploaded_image_id)
+        if image is None:
+            raise NotFoundError("No photo was found for this report.")
+        try:
+            image_bytes = self._image_storage.read(image.storage_reference)
+        except StorageError as exc:
+            raise NotFoundError("The original photo is no longer available.") from exc
+
+        crops = build_feature_crops(image_bytes)
+        crop_bytes = crops.get(feature_key)
+        if crop_bytes is None:
+            raise NotFoundError("No image crop is available for this feature area.")
+        return crop_bytes
 
     def read_pdf_bytes(self, report_file: ReportFile) -> bytes:
         """Return the stored PDF bytes for an already-`generated` `report_file`.
@@ -245,13 +291,14 @@ class ReportService:
         )
 
     def _build_pdf_content(self, analysis: FacialAnalysis) -> dict[str, Any] | None:
-        """Return the content to render in the PDF — Gemini-enriched when
-        available, otherwise the original persisted `analysis_content`
-        unchanged (`enrichment.py`'s module docstring: this never mutates
-        or replaces what's persisted, only what this one PDF renders).
+        """Return the content to render in the PDF — enriched via the local
+        Ollama runtime when configured, otherwise the original persisted
+        `analysis_content` unchanged (`enrichment.py`'s module docstring:
+        this never mutates or replaces what's persisted, only what this
+        one PDF renders).
         """
         base_content = analysis.analysis_content
-        if self._gemini_client is None:
+        if self._enrichment_client is None:
             return base_content
 
         questionnaire_response = self._questionnaire_repository.get_by_id(
@@ -261,7 +308,7 @@ class ReportService:
             questionnaire_response.responses if questionnaire_response else {}
         )
         enriched = enrich_analysis_content(
-            client=self._gemini_client,
+            client=self._enrichment_client,
             analysis_content=base_content or {},
             measurements=analysis.measurements,
             questionnaire_responses=questionnaire_responses,

@@ -20,8 +20,8 @@ actually present, degrading gracefully rather than fabricating a finding
 ever extended to produce the fuller field set.
 
 This defensive design is also exactly why `report/enrichment.py` (the
-optional Gemini content-enrichment layer, `REPORT_DATA_MAPPING.md` §3.7)
-needed zero changes here to be consumed: the `analysis_content` this
+optional local-model content-enrichment layer, `REPORT_DATA_MAPPING.md`
+§3.7) needed zero changes here to be consumed: the `analysis_content` this
 module receives is a plain `Mapping`, and the caller (`report/service.py`)
 decides whether that's the persisted Phase 8 output or an enriched
 version of it — this function has no way to tell the difference, by design.

@@ -32,6 +32,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     A full DB-backed health endpoint is built separately in TASK-3.10;
     this is only a minimal boot-time connectivity check.
     """
+    # Re-read env on every process start. `.env` edits do not trigger
+    # `--reload`, and `get_settings` is process-cached — without this,
+    # an updated STRIPE_WEBHOOK_SECRET (from a new `stripe listen`) is
+    # ignored until a full restart, which shows up as webhook 401s.
+    get_settings.cache_clear()
+    boot_settings = get_settings()
+
+    # Re-apply after uvicorn's own logging setup so app INFO logs (webhook,
+    # pipeline) actually reach the terminal.
+    configure_logging(boot_settings.log_level)
+    webhook_tail = (boot_settings.stripe_webhook_secret or "")[-6:] or "(unset)"
+    print(
+        f"[AI Facial] Logging ready | ollama={boot_settings.llm_model_name} "
+        f"webhook_secret=...{webhook_tail}",
+        flush=True,
+    )
+    logger.info(
+        "LLM config: ollama_model=%s runtime=%s",
+        boot_settings.llm_model_name,
+        boot_settings.llm_runtime_url,
+    )
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     logger.info("Database connection verified.")

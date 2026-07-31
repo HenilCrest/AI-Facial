@@ -187,16 +187,17 @@ Every report field ultimately descends from one of six logical sources. This sec
 | **Reliability** | Inherits the reliability of its weakest input; a derived value is never more trustworthy than the least trustworthy value that feeds it. |
 | **Dependencies** | Explicitly enumerated per derived value in §9. |
 
-### 3.7 AI Content Enrichment (Optional, Google Gemini) — added v1.3
+### 3.7 AI Content Enrichment (Optional, self-hosted only) — added v1.3, Gemini removed 2026-07-30
 
 | Aspect | Definition |
 |---|---|
 | **Purpose** | Expands the terse `summary` each feature area already has (from §3.4) into the fuller field set `REPORT_TEMPLATE.md` §6 describes (`observations`, `strengths`, `weaknesses`, `recommendations`, `confidence`) — for the PDF render only. |
 | **Owner** | `backend/app/modules/report/enrichment.py` (Report Module) — a distinct owner from AI Generated Analysis (§3.4), which is owned by the Analysis module (Phase 8). |
-| **Availability** | Fully optional, at two levels: (1) only attempted when `Settings.gemini_api_key` is configured — unset by default; (2) even when attempted, a failure (network, timeout, malformed response, both the initial attempt and its one retry) silently falls back to the unenriched content rather than blocking generation. |
+| **Generator** | `report/router.py::_build_enrichment_client` builds a single self-hosted Ollama client (`Settings.llm_runtime_url`/`llm_model_name`, `qwen2.5vl:3b`) — the same runtime the core Analysis pipeline already uses. **Google Gemini was removed 2026-07-30 (client-directed)**; there is no hosted-API fallback or cascade. `enrich_analysis_content` gets one bounded retry (initial attempt + one retry) before falling back to the unenriched content. |
+| **Availability** | Fully optional, at two levels: (1) only attempted when `llm_runtime_url` is configured; (2) even when attempted, a failure (network, timeout, malformed response, both attempts) falls back to the unenriched content rather than blocking generation. |
 | **Reliability** | Generative and non-deterministic, same posture as §3.4 — but explicitly *not* trusted as a replacement for §3.4's content: it is grounded in (required to reference, not contradict) the existing summary and measurements, never asked to invent an independent analysis. Schema-validated identically to §3.4's output before use (`enrichment.py::_validate_response`). |
 | **Dependencies** | AI Generated Analysis (§3.4, the existing summary it expands), Computer Vision Measurements (§3.3, for grounding), Questionnaire Responses (§3.2, for personalization context). |
-| **Data sent to Google** | The existing per-feature summaries, the geometric measurement ratios, and the questionnaire responses — never the raw uploaded photo. This is a real, client-confirmed exception to the self-hosted-only AI-layer decision (`ARCHITECTURE.md` §15 item 8), scoped narrowly to this one optional call site. |
+| **Data sent externally** | None. The Ollama runtime is local — nothing leaves the machine. (Prior to 2026-07-30, a client-confirmed, scoped exception briefly sent the existing per-feature summaries, measurement ratios, and questionnaire responses to Google's Gemini API; that exception was reversed the same day it was superseded — see `CLAUDE.md` §19 for the full history.) |
 | **Never affects** | `facial_analyses.analysis_content` (never written back to — the enriched content exists only for the one PDF render that produced it), the on-screen report (`GET /api/v1/reports/{id}`, which always reads the persisted, un-enriched content directly), or the Analysis module's own pipeline (Phase 8, `analysis/ai/*`, completely untouched). |
 
 ---

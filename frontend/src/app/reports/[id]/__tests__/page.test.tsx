@@ -19,6 +19,7 @@ jest.mock("@/services/reportService", () => {
       getReport: jest.fn(),
       downloadReport: jest.fn(),
       getReportPhoto: jest.fn(),
+      getFeaturePhoto: jest.fn(),
     },
   };
 });
@@ -36,6 +37,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockedReportService.downloadReport.mockReturnValue(new Promise(() => {}));
   mockedReportService.getReportPhoto.mockReturnValue(new Promise(() => {}));
+  mockedReportService.getFeaturePhoto.mockReturnValue(new Promise(() => {}));
 });
 
 it("shows a loading state before the fetch resolves", () => {

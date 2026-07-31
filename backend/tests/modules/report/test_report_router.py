@@ -27,8 +27,9 @@ from app.db.models.facial_analysis import FacialAnalysis
 from app.db.models.questionnaire_response import QuestionnaireResponse
 from app.db.models.uploaded_image import UploadedImage
 from app.db.models.user import User
+from app.modules.analysis.ai.llm_client import LLMClient
 from app.modules.report.repository import ReportFileRepository
-from app.modules.report.router import get_report_service
+from app.modules.report.router import _build_enrichment_client, get_report_service
 from app.modules.report.router import router as report_router
 from app.modules.report.service import ReportService
 from app.modules.user.dependencies import SESSION_COOKIE_NAME
@@ -59,6 +60,7 @@ def app(db_session: Session, tmp_path: Path) -> FastAPI:
             r2_secret_access_key=None,
             r2_images_bucket_name=None,
             r2_reports_bucket_name=None,
+            llm_runtime_url=None,
         )
 
     application.dependency_overrides[get_db] = _get_db
@@ -273,12 +275,16 @@ class TestDownloadReport:
         user_id = _authenticate_as_new_user(client, db_session)
         analysis = _seed_analysis(db_session, user_id, is_unlocked=True)
         # Drive an actual render synchronously (bypassing the stubbed
-        # background task) to put a `generated` row in place. R2 fields are
-        # explicitly nulled out (mirroring the `app` fixture's
-        # `_get_settings`) so this doesn't pick up real credentials from
-        # the developer's own `backend/.env` via pydantic-settings' dotenv
-        # fallback, which would silently write to the real R2 bucket
-        # instead of `tmp_path` and make the assertion below fail.
+        # background task) to put a `generated` row in place. R2 *and*
+        # enrichment fields are explicitly nulled out (mirroring the `app`
+        # fixture's `_get_settings`) so this doesn't pick up real
+        # credentials from the developer's own `backend/.env` via
+        # pydantic-settings' dotenv fallback — R2 creds would silently
+        # write to the real bucket instead of `tmp_path`, and a real
+        # `GEMINI_API_KEY`/`LLM_RUNTIME_URL` would make this test actually
+        # call Gemini and/or a real local Ollama instance (which can take
+        # well over a minute per generation), rather than exercising the
+        # module in isolation.
         settings = Settings(
             database_url="unused-in-these-tests",
             session_secret=TEST_SECRET,
@@ -288,6 +294,7 @@ class TestDownloadReport:
             r2_secret_access_key=None,
             r2_images_bucket_name=None,
             r2_reports_bucket_name=None,
+            llm_runtime_url=None,
         )
         service: ReportService = get_report_service(db_session, settings)
         state = service.get_download(user_id, analysis.id)
@@ -369,3 +376,110 @@ class TestGetReportPhoto:
         response = client.get(f"/api/v1/reports/{analysis.id}/photo")
 
         assert response.status_code == 404
+
+
+class TestGetReportFeaturePhoto:
+    def test_locked_report_returns_403(self, client: TestClient, db_session: Session) -> None:
+        user_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, user_id, is_unlocked=False)
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/eyes")
+
+        assert response.status_code == 403
+
+    def test_nonexistent_report_returns_404(self, client: TestClient, db_session: Session) -> None:
+        _authenticate_as_new_user(client, db_session)
+
+        response = client.get(f"/api/v1/reports/{uuid.uuid4()}/photo/eyes")
+
+        assert response.status_code == 404
+
+    def test_non_owner_gets_404(self, client: TestClient, db_session: Session) -> None:
+        owner_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, owner_id, is_unlocked=True)
+        client.cookies.clear()
+        _authenticate_as_new_user(client, db_session)
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/eyes")
+
+        assert response.status_code == 404
+
+    def test_unrecognized_feature_key_returns_404(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        user_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, user_id, is_unlocked=True)
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/not-a-real-area")
+
+        assert response.status_code == 404
+
+    def test_missing_photo_file_returns_404(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        user_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, user_id, is_unlocked=True)
+        # storage_reference points nowhere on disk.
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/eyes")
+
+        assert response.status_code == 404
+
+    def test_no_detectable_face_returns_404(
+        self, client: TestClient, db_session: Session, tmp_path: Path
+    ) -> None:
+        from tests.modules.analysis.cv.conftest import make_blank_image_bytes
+
+        user_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, user_id, is_unlocked=True)
+        image_path = tmp_path / "images" / "abc.jpg"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(make_blank_image_bytes())
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/eyes")
+
+        assert response.status_code == 404
+
+    def test_returns_a_png_crop_for_a_valid_feature_area(
+        self, client: TestClient, db_session: Session, tmp_path: Path
+    ) -> None:
+        from tests.modules.analysis.cv.conftest import make_synthetic_face_bytes
+
+        user_id = _authenticate_as_new_user(client, db_session)
+        analysis = _seed_analysis(db_session, user_id, is_unlocked=True)
+        image_path = tmp_path / "images" / "abc.jpg"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(make_synthetic_face_bytes())
+
+        response = client.get(f"/api/v1/reports/{analysis.id}/photo/eyes")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/png"
+        assert response.content.startswith(b"\x89PNG")
+
+
+class TestBuildEnrichmentClient:
+    """`_build_enrichment_client`: the self-hosted Ollama runtime, or `None`
+    when it isn't configured (Gemini removed 2026-07-30)."""
+
+    def test_ollama_client_when_runtime_configured(self) -> None:
+        settings = Settings(
+            database_url="unused",
+            session_secret="unused",
+            llm_runtime_url="http://localhost:11434",
+        )
+
+        client = _build_enrichment_client(settings)
+
+        assert isinstance(client, LLMClient)
+
+    def test_none_when_runtime_is_not_configured(self) -> None:
+        settings = Settings(
+            database_url="unused",
+            session_secret="unused",
+            llm_runtime_url=None,
+        )
+
+        client = _build_enrichment_client(settings)
+
+        assert client is None

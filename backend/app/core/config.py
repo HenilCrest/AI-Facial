@@ -29,10 +29,14 @@ class Settings(BaseSettings):
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     llm_runtime_url: str | None = None
-    # TASK-8.6 checkpoint — promoted from llama3.2:1b to llama3.2:3b after a
-    # real quality comparison (see `analysis/ai/llm_client.py` module
-    # docstring); the feasibility spike on the target Replit tier is still
-    # pending. Tunable here without a code change.
+    # TASK-8.6 checkpoint. The sole generative backend for both the core
+    # Analysis pipeline and Report enrichment (Gemini removed 2026-07-30,
+    # see `analysis/ai/llm_factory.py` and `report/enrichment.py`).
+    # Client-directed change (2026-07-31): llama3.2:3b — benchmarked
+    # head-to-head against qwen2.5vl:3b and llama3.2:1b on this exact
+    # laptop and chosen for the best descriptive-quality/speed/memory
+    # balance (see `analysis/ai/llm_client.py` module docstring for the
+    # full comparison). Tunable here without a code change.
     llm_model_name: str = "llama3.2:3b"
 
     # Logging (TASK-3.2).
@@ -78,17 +82,27 @@ class Settings(BaseSettings):
     r2_images_bucket_name: str | None = None
     r2_reports_bucket_name: str | None = None
 
-    # Google Gemini API — optional Report Module content-enrichment layer
-    # only (`report/enrichment.py`). Client-confirmed, scoped exception
-    # (2026-07-29) to the "self-hosted LLM only" AI-layer decision
-    # (Open Item #2) — the core Analysis pipeline (Phase 8) is untouched
-    # and stays self-hosted Ollama. Leave unset to skip enrichment
-    # entirely; the report then renders the original terse content, same
-    # as before this feature existed.
-    # Google Gemini (optional). When set, Analysis uses Gemini for the
-    # generative report stage instead of Ollama; also enables PDF enrichment.
-    gemini_api_key: str | None = None
-    gemini_model_name: str = "gemini-2.0-flash"
+    # Report Module content-enrichment layer (`report/enrichment.py`) —
+    # expands the core pipeline's terse summaries into richer PDF-only
+    # content. Runs as a background task (PDF render), so its timing isn't
+    # bound by the core pipeline's 30-60s target. Client-directed change
+    # (2026-07-30): Gemini removed — always the self-hosted Ollama runtime
+    # now (`llm_runtime_url`/`llm_model_name`), or skipped entirely when
+    # `llm_runtime_url` is unset.
+    #
+    # Needs more time than the core pipeline's LLMClient default (180s) —
+    # its prompt asks for more content per feature area, which measurably
+    # takes longer on CPU-only hardware (confirmed live, 2026-07-30).
+    # Always a background task, so the extra headroom is free.
+    report_enrichment_ollama_timeout_seconds: float = 300.0
+    # `analysis/ai/llm_client.py::DEFAULT_NUM_PREDICT` (400) is sized for
+    # the core pipeline's single-short-phrase-per-area summaries. The
+    # enrichment prompt asks for a bit more per area (observations,
+    # strengths, weaknesses, recommendations, confidence) — confirmed via
+    # live testing (2026-07-30) that too-low a cap truncates the local
+    # model's JSON output mid-response, silently discarding the richer
+    # content and falling back to the unenriched original.
+    report_enrichment_ollama_num_predict: int = 1200
 
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod

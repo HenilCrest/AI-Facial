@@ -41,9 +41,34 @@ export interface ReportDetailResponse {
   analysis_content: Record<string, FeatureContent> | null;
 }
 
+// One entry in `GET /api/v1/reports`'s `reports` array (§8.11) — matches
+// the backend's `ReportListItemSchema` field-for-field (TASK-11.1: no new
+// backend surface needed, this list endpoint already carries everything
+// the dashboard displays).
+export interface ReportListItem {
+  id: string;
+  status: string;
+  is_unlocked: boolean;
+  created_at: string;
+}
+
+export interface ReportListResponse {
+  reports: ReportListItem[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
 export type DownloadResult = { status: "ready"; blob: Blob } | { status: "pending" };
 
 export const reportService = {
+  /** `GET /api/v1/reports` (§8.11) — the authenticated user's reports, for the dashboard. */
+  listReports(page: number, pageSize: number): Promise<ReportListResponse> {
+    return apiClient.get<ReportListResponse>(
+      `/api/v1/reports?page=${page}&page_size=${pageSize}`,
+    );
+  },
+
   /** `GET /api/v1/reports/{id}` (§8.12) — full content once unlocked, locked-state otherwise. */
   getReport(id: string): Promise<ReportDetailResponse> {
     return apiClient.get<ReportDetailResponse>(`/api/v1/reports/${id}`);
@@ -58,6 +83,29 @@ export const reportService = {
    */
   async getReportPhoto(id: string): Promise<Blob> {
     const response = await apiClient.getRaw(`/api/v1/reports/${id}/photo`);
+    if (response.ok) {
+      return response.blob();
+    }
+    let envelope: ApiEnvelope<unknown>;
+    try {
+      envelope = await response.json();
+    } catch {
+      throw new ApiError("The server returned an unreadable response.", response.status);
+    }
+    if (!envelope.success) {
+      throw new ApiError(envelope.message, response.status, envelope.errors);
+    }
+    throw new ApiError(envelope.message, response.status);
+  },
+
+  /**
+   * `GET /api/v1/reports/{id}/photo/{feature_key}` (§8.15) — a close-up
+   * crop of one feature area (e.g. `eyes`) from the caller's own uploaded
+   * photo, for that area's on-screen report section. Same raw-blob
+   * handling as `getReportPhoto` above.
+   */
+  async getFeaturePhoto(id: string, featureKey: string): Promise<Blob> {
+    const response = await apiClient.getRaw(`/api/v1/reports/${id}/photo/${featureKey}`);
     if (response.ok) {
       return response.blob();
     }

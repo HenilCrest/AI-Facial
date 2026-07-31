@@ -19,9 +19,10 @@ from app.core.responses import success_response
 from app.core.storage.factory import get_storage_backend
 from app.db.models.user import User
 from app.db.session import SessionLocal
+from app.modules.analysis.ai.llm_client import LLMClient
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.questionnaire.repository import QuestionnaireRepository
-from app.modules.report.enrichment import GeminiClient
+from app.modules.report.enrichment import SupportsGenerate
 from app.modules.report.repository import ReportFileRepository
 from app.modules.report.schemas import ReportListItemSchema
 from app.modules.report.service import ReportFileMissingError, ReportService
@@ -43,16 +44,26 @@ MAX_PAGE_SIZE = 100
 _DOWNLOAD_FILENAME = "facial-analysis-report.pdf"
 
 
-def _build_gemini_client(settings: Settings) -> GeminiClient | None:
-    """Build a `GeminiClient` if `Settings.gemini_api_key` is configured, else `None`.
+def _build_enrichment_client(settings: Settings) -> SupportsGenerate | None:
+    """Build the report content-enrichment generator, or `None` to skip it.
 
-    Report content enrichment (`enrichment.py`) is fully opt-in — a
-    `None` client means `ReportService` skips the enrichment step
-    entirely, not attempts-and-falls-back-on-failure.
+    **Client-directed change (2026-07-30): Gemini removed.** The
+    self-hosted Ollama runtime (`Settings.llm_runtime_url`/`llm_model_name`,
+    `llama3.2:3b`) is now the only enrichment backend — no hosted-API
+    fallback. `None` when `llm_runtime_url` is unset, meaning enrichment is
+    skipped entirely and `ReportService` renders the original terse content.
     """
-    if not settings.gemini_api_key:
+    if not settings.llm_runtime_url:
         return None
-    return GeminiClient(api_key=settings.gemini_api_key, model=settings.gemini_model_name)
+    return LLMClient(
+        settings.llm_runtime_url,
+        model=settings.llm_model_name,
+        timeout_seconds=settings.report_enrichment_ollama_timeout_seconds,
+        # The core pipeline's num_predict default (1024) truncates this
+        # richer prompt's JSON output — see
+        # `Settings.report_enrichment_ollama_num_predict`.
+        num_predict=settings.report_enrichment_ollama_num_predict,
+    )
 
 
 def get_report_service(
@@ -68,7 +79,7 @@ def get_report_service(
         image_repository=UploadedImageRepository(db),
         image_storage=image_backend,
         questionnaire_repository=QuestionnaireRepository(db),
-        gemini_client=_build_gemini_client(settings),
+        enrichment_client=_build_enrichment_client(settings),
     )
 
 
@@ -94,7 +105,7 @@ def _run_render_in_background(
             image_repository=UploadedImageRepository(session),
             image_storage=image_backend,
             questionnaire_repository=QuestionnaireRepository(session),
-            gemini_client=_build_gemini_client(settings),
+            enrichment_client=_build_enrichment_client(settings),
         )
         service.render_and_store(report_file_id, analysis_id)
         session.commit()
@@ -164,6 +175,25 @@ def get_report_photo(
     """
     image_bytes, mime_type = service.get_report_photo(user.id, analysis_id)
     return Response(content=image_bytes, status_code=status.HTTP_200_OK, media_type=mime_type)
+
+
+@router.get("/{analysis_id}/photo/{feature_key}")
+def get_report_feature_photo(
+    analysis_id: uuid.UUID,
+    feature_key: str,
+    user: User = Depends(get_current_user),
+    service: ReportService = Depends(get_report_service),
+) -> Response:
+    """`GET /api/v1/reports/{id}/photo/{feature_key}` (§8.15) — a close-up
+    crop of one feature area (e.g. `eyes`) from the caller's own uploaded
+    photo, for that area's on-screen report section.
+
+    Same crop `image_crops.py` has generated for the PDF since the
+    post-Phase-10 image-crops change — exposed here for the on-screen
+    report too, gated identically to `/photo` (ownership + `is_unlocked`).
+    """
+    crop_bytes = service.get_report_feature_photo(user.id, analysis_id, feature_key)
+    return Response(content=crop_bytes, status_code=status.HTTP_200_OK, media_type="image/png")
 
 
 @router.get("/{analysis_id}/download")

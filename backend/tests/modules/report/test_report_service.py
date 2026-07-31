@@ -282,12 +282,12 @@ class TestRenderAndStore:
         assert analysis.analysis_content == {"hair": {"summary": "Testing summary."}}
 
 
-class TestGeminiEnrichmentWiring:
+class TestEnrichmentWiring:
     """`ReportService`'s use of `enrichment.py` — fully opt-in, and never
     lets enrichment success/failure affect the persisted `analysis_content`
     (module docstring: only this one PDF render is ever affected)."""
 
-    def test_no_gemini_client_means_enrichment_is_never_attempted(
+    def test_no_client_means_enrichment_is_never_attempted(
         self, db_session: Session, service: ReportService, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         owner = _make_user(db_session)
@@ -308,18 +308,18 @@ class TestGeminiEnrichmentWiring:
         self, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         backend = LocalFilesystemStorage(tmp_path)
-        service_with_gemini = ReportService(
+        service_with_enrichment = ReportService(
             analysis_repository=FacialAnalysisRepository(db_session),
             report_file_repository=ReportFileRepository(db_session),
             storage=ReportStorage(backend),
             image_repository=UploadedImageRepository(db_session),
             image_storage=backend,
             questionnaire_repository=QuestionnaireRepository(db_session),
-            gemini_client=object(),  # any non-None sentinel — the call itself is mocked below
+            enrichment_client=object(),  # any non-None client — the call itself is mocked below
         )
         owner = _make_user(db_session)
         analysis = _make_analysis(db_session, owner, is_unlocked=True)
-        state = service_with_gemini.get_download(owner.id, analysis.id)
+        state = service_with_enrichment.get_download(owner.id, analysis.id)
 
         distinctive_text = "a wholly distinctive enriched observation string"
 
@@ -328,11 +328,11 @@ class TestGeminiEnrichmentWiring:
 
         monkeypatch.setattr(report_service_module, "enrich_analysis_content", _fake_enrich)
 
-        service_with_gemini.render_and_store(state.report_file.id, analysis.id)
+        service_with_enrichment.render_and_store(state.report_file.id, analysis.id)
 
         refreshed = ReportFileRepository(db_session).get_latest_generated(analysis.id)
         assert refreshed is not None
-        pdf_bytes = service_with_gemini.read_pdf_bytes(refreshed)
+        pdf_bytes = service_with_enrichment.read_pdf_bytes(refreshed)
         assert pdf_bytes.startswith(b"%PDF")
         # The persisted analysis_content is untouched — enrichment never
         # writes back to the database (module docstring's core guarantee).
@@ -343,18 +343,18 @@ class TestGeminiEnrichmentWiring:
         self, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         backend = LocalFilesystemStorage(tmp_path)
-        service_with_gemini = ReportService(
+        service_with_enrichment = ReportService(
             analysis_repository=FacialAnalysisRepository(db_session),
             report_file_repository=ReportFileRepository(db_session),
             storage=ReportStorage(backend),
             image_repository=UploadedImageRepository(db_session),
             image_storage=backend,
             questionnaire_repository=QuestionnaireRepository(db_session),
-            gemini_client=object(),
+            enrichment_client=object(),
         )
         owner = _make_user(db_session)
         analysis = _make_analysis(db_session, owner, is_unlocked=True)
-        state = service_with_gemini.get_download(owner.id, analysis.id)
+        state = service_with_enrichment.get_download(owner.id, analysis.id)
 
         def _fake_enrich_returns_none(**_kwargs: object) -> None:
             return None
@@ -363,11 +363,11 @@ class TestGeminiEnrichmentWiring:
             report_service_module, "enrich_analysis_content", _fake_enrich_returns_none
         )
 
-        service_with_gemini.render_and_store(state.report_file.id, analysis.id)
+        service_with_enrichment.render_and_store(state.report_file.id, analysis.id)
 
         refreshed = ReportFileRepository(db_session).get_latest_generated(analysis.id)
         assert refreshed is not None
-        assert service_with_gemini.read_pdf_bytes(refreshed).startswith(b"%PDF")
+        assert service_with_enrichment.read_pdf_bytes(refreshed).startswith(b"%PDF")
 
 
 class TestReadPdfBytes:

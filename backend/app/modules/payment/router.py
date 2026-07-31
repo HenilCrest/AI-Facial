@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.dependencies import get_db
 from app.core.exceptions import BadRequestError, UnauthorizedError
+from app.core.logging import pipeline_trace
 from app.core.rate_limit import InMemoryRateLimiter, get_checkout_rate_limiter
 from app.core.responses import success_response
 from app.db.models.user import User
@@ -135,20 +136,41 @@ async def receive_webhook(
     generation as a background task (pay-before-generation flow).
     """
     if stripe_signature is None:
+        pipeline_trace("[Webhook] 401 missing Stripe-Signature header")
         raise UnauthorizedError("Missing Stripe-Signature header.")
 
     payload = await request.body()
+    pipeline_trace(f"[Webhook] received {len(payload)} bytes — verifying signature…")
     try:
         analysis_id = handler.handle(payload, stripe_signature)
     except WebhookMalformedPayloadError as exc:
+        pipeline_trace(f"[Webhook] 400 malformed payload: {exc}")
         raise BadRequestError(str(exc)) from exc
     except WebhookSignatureError as exc:
+        # Almost always: STRIPE_WEBHOOK_SECRET in .env does not match the
+        # `whsec_...` printed by `stripe listen` (or uvicorn wasn't restarted
+        # after updating .env — Settings is cached for the process lifetime).
+        pipeline_trace(
+            "[Webhook] 401 signature failed — update STRIPE_WEBHOOK_SECRET "
+            "to the whsec_ from `stripe listen`, then fully restart uvicorn."
+        )
+        logger.warning("Webhook signature verification failed: %s", exc)
         raise UnauthorizedError(str(exc)) from exc
 
     if analysis_id is not None:
         from app.modules.analysis.router import run_pipeline_in_background
 
+        pipeline_trace(
+            f"[Pipeline] Scheduling CV+LLM after payment unlock analysis_id={analysis_id}"
+        )
+        logger.info(
+            "Scheduling analysis pipeline after payment unlock analysis_id=%s",
+            analysis_id,
+        )
         background_tasks.add_task(run_pipeline_in_background, analysis_id, settings)
+    else:
+        pipeline_trace("[Pipeline] Webhook processed — no analysis pipeline scheduled.")
+        logger.info("Webhook processed with no analysis pipeline to schedule.")
 
     return success_response(None, "Webhook processed.")
 

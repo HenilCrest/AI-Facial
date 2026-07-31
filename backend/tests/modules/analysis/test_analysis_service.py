@@ -118,7 +118,7 @@ class TestRunPipelineFullSuccessPath:
         assert analysis.measurements is not None
         assert analysis.analysis_content is not None
         assert set(analysis.analysis_content.keys()) >= set(REQUIRED_FEATURE_KEYS)
-        assert analysis.prompt_version == "1.0"
+        assert analysis.prompt_version == "1.3"
 
 
 class TestRunPipelineCvStageFailure:

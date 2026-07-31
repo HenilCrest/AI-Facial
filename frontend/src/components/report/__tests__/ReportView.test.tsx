@@ -20,6 +20,7 @@ jest.mock("@/services/reportService", () => {
       getReport: jest.fn(),
       downloadReport: jest.fn(),
       getReportPhoto: jest.fn(),
+      getFeaturePhoto: jest.fn(),
     },
   };
 });
@@ -28,6 +29,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   (reportService.downloadReport as jest.Mock).mockReturnValue(new Promise(() => {}));
   (reportService.getReportPhoto as jest.Mock).mockReturnValue(new Promise(() => {}));
+  (reportService.getFeaturePhoto as jest.Mock).mockReturnValue(new Promise(() => {}));
   (paymentService.createCheckout as jest.Mock).mockReturnValue(new Promise(() => {}));
 });
 
@@ -117,6 +119,26 @@ it("shows the uploaded photo once it loads, and the unlocked date", async () => 
   expect(screen.getByText(/unlocked/i)).toHaveTextContent(/2026/);
   expect(screen.getByText(/unlocked/i)).toHaveTextContent(/july/i);
   expect(screen.getByText(/unlocked/i)).toHaveTextContent(/29/);
+});
+
+it("requests each rendered feature area's crop by its own key", async () => {
+  render(
+    <ReportView
+      report={{
+        id: "analysis-1",
+        is_unlocked: true,
+        analysis_content: {
+          hair: { summary: "Hair summary." },
+          skin: { summary: "Skin summary." },
+        },
+      }}
+    />,
+  );
+
+  await waitFor(() =>
+    expect(reportService.getFeaturePhoto).toHaveBeenCalledWith("analysis-1", "hair"),
+  );
+  expect(reportService.getFeaturePhoto).toHaveBeenCalledWith("analysis-1", "skin");
 });
 
 it("still renders the full report if the photo fails to load", async () => {

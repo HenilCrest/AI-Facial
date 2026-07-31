@@ -233,6 +233,7 @@ Every endpoint in this API returns the same envelope, regardless of module.
 | `GET` | `/api/v1/reports/{id}` | Retrieve full report content (unlocked) or locked state |
 | `GET` | `/api/v1/reports/{id}/download` | Download the generated PDF for a report |
 | `GET` | `/api/v1/reports/{id}/photo` | Retrieve the caller's own originally-uploaded photo |
+| `GET` | `/api/v1/reports/{id}/photo/{feature_key}` | Retrieve a close-up crop of one feature area from the caller's own uploaded photo |
 
 No endpoint exists for the computer vision or LLM stages individually — per `ARCHITECTURE.md` §5, these are internal pipeline steps behind the `analysis` resource, not independently addressable APIs. No admin, chat, image-generation, PayPal, or email endpoints are included, per the confirmed Phase 1 exclusions in `PROJECT_OVERVIEW.md` §10.
 
@@ -869,6 +870,27 @@ Returns either the PDF binary directly (`Content-Type: application/pdf`) or a si
 
 ---
 
+### 8.15 `GET /api/v1/reports/{id}/photo/{feature_key}`
+
+**Purpose:** Returns a close-up crop of one feature area (e.g. `eyes`, `lips`) from the caller's own uploaded photo, so each feature section on the on-screen report can show the specific region the written analysis discusses — the same crop `report/image_crops.py` has generated for the PDF since the post-Phase-10 image-crops change (`ARCHITECTURE.md` §4.8), now also exposed for the on-screen report (added 2026-07-30, client-directed).
+
+**Authentication Required:** Yes.
+
+**Path Parameters:** `id` (UUID, required) — the `facial_analyses.id`. `feature_key` (string, required) — one of the 11 feature area keys (`hair`, `brows`, `eyes`, `nose`, `cheeks`, `jaw`, `lips`, `chin`, `skin`, `neck`, `ears`).
+
+**Success Response — `200 OK`:** The cropped image bytes, `Content-Type: image/png` (crops are always encoded as PNG, independent of the original upload's format).
+
+**Error Responses:**
+
+- `403 Forbidden` — analysis is not unlocked (payment not confirmed), same distinction as §8.13/§8.14's gate.
+- `404 Not Found` — no such report; `feature_key` isn't one of the 11 recognized areas; the original photo is no longer readable from storage; or a crop for this specific area couldn't be computed (no face detected, degenerate region — `image_crops.py`'s graceful-degradation posture, same as the PDF's).
+
+**HTTP Status Codes:** `200`, `401`, `403`, `404`.
+
+**Business Rules:** Gated identically to §8.14 — part of the same paid report experience, not a separate resource with its own access rule. Recomputes the crop from the original photo on each request (landmark detection is deterministic and fast, per `ARCHITECTURE.md` §6) rather than persisting crops, matching §8.13's "never mutate the persisted contract" posture.
+
+---
+
 ## 9. Validation Rules
 
 | Field / Input | Rule | Source |
@@ -985,6 +1007,7 @@ sequenceDiagram
 - **Get Report** — `GET /api/v1/reports/{id}` (§8.12). Returns full `analysis_content` only when `is_unlocked = true`; otherwise returns a locked-state response with `analysis_content: null`.
 - **Download PDF** — `GET /api/v1/reports/{id}/download` (§8.13). Requires `is_unlocked = true`; generates the PDF on demand if it doesn't already exist, per `report_files`' independent retry lifecycle (`DATABASE.md` §5.6).
 - **Get Photo** — `GET /api/v1/reports/{id}/photo` (§8.14). Requires `is_unlocked = true`, same as the PDF download — returns the caller's own originally-uploaded photo for the on-screen report header, reading through the existing Upload-module storage path rather than a new one.
+- **Get Feature Photo** — `GET /api/v1/reports/{id}/photo/{feature_key}` (§8.15). Requires `is_unlocked = true`, same as `/photo` — returns a close-up crop of one feature area, for that area's on-screen report section.
 - **Locked vs. Unlocked Reports:**
 
   | State | `GET /reports/{id}` behavior | `GET /reports/{id}/download` behavior | `GET /reports/{id}/photo` behavior |
