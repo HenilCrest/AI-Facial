@@ -162,6 +162,16 @@ def _validate_answer_value(
     if qtype == "text":
         if not isinstance(answer, str):
             return {"field": qid, "code": "INVALID_ANSWER_TYPE"}
+        if "\x00" in answer:
+            # PostgreSQL's JSONB type cannot represent a NUL byte and rejects the
+            # INSERT with `UntranslatableCharacter` — which, without this
+            # guard, escapes the service layer as an unhandled `DataError`
+            # and reaches the client as an opaque `500`. Caught here so it
+            # is a normal, documented `422` like every other bad answer
+            # (`ARCHITECTURE.md` §9 server-side validation, `CLAUDE.md` §15
+            # "graceful, specific failures"). Found by TASK-12.6's security
+            # pass; see `tests/security/test_input_validation_edge_cases.py`.
+            return {"field": qid, "code": "INVALID_ANSWER_TYPE"}
         max_length = question.get("max_length")
         if max_length is not None and len(answer) > max_length:
             return {"field": qid, "code": "TEXT_TOO_LONG"}

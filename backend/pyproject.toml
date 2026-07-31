@@ -25,6 +25,9 @@ dev = [
     "ruff==0.7.4",
     "mypy==1.13.0",
     "pytest==8.3.3",
+    # Coverage reporting for TASK-12.1's enforced baseline — the tool
+    # `TESTING_PLAN.md` §18 names for this ("pytest-cov (coverage reporting)").
+    "pytest-cov==6.0.0",
     "boto3-stubs[s3]==1.43.57",
     # Test-only: lets PDF report tests assert on real structure (embedded
     # images, header text) instead of just "starts with %PDF" / byte counts.
@@ -59,3 +62,49 @@ extend-immutable-calls = [
 
 [tool.ruff.format]
 quote-style = "double"
+
+# --- Coverage (TASK-12.1) ------------------------------------------------
+# Lives here rather than in `pytest.ini` because coverage.py reads
+# `pyproject.toml`/`.coveragerc`, never `pytest.ini`. Invoked by the repo
+# root's `make test-coverage`; see `pytest.ini` for why `--cov` is not in
+# pytest's `addopts`.
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = [
+    # Import-time-only module: instantiating the FastAPI app is what
+    # `tests/core/test_openapi.py` and the contract suite exercise, but
+    # its `lifespan` DB-connectivity block only runs under a real uvicorn
+    # boot, not under TestClient-per-router tests.
+    "app/db/session.py",
+]
+
+[tool.coverage.report]
+# `TESTING_PLAN.md` §19: "Backend overall >= 80%". This is the documented
+# *minimum*, enforced as a hard build failure — not the current state.
+#
+# Measured baseline at the time this gate was introduced (TASK-12.1,
+# 2026-07-31): **95%** over 2,306 statements, 468 tests. The 15-point gap
+# between the enforced floor and the actual figure is deliberate: 80% is
+# the number the approved test plan commits to, and raising the gate above
+# the spec would be inventing a requirement (`CLAUDE.md` §10). A drop from
+# 95% toward 80% is therefore caught in code review via this recorded
+# baseline, not by the gate — if the client wants the ratchet automated,
+# that is a distinct scope decision.
+#
+# Per-module 100% targets (`TESTING_PLAN.md` §19: payment checkout/webhook/
+# unlock logic, and AI schema-validation + retry logic) are enforced
+# separately by `make test-coverage-critical`, because coverage.py supports
+# only one global `fail_under`.
+fail_under = 80
+show_missing = true
+skip_covered = false
+exclude_also = [
+    # Type-checking-only imports never execute at runtime.
+    "if TYPE_CHECKING:",
+    # `Protocol` method bodies are structural declarations, not code
+    # (e.g. `report/enrichment.py::SupportsGenerate`).
+    "^\\s*\\.\\.\\.$",
+    "raise NotImplementedError",
+]

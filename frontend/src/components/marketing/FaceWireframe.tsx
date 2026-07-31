@@ -41,6 +41,45 @@ const LANDMARKS: Landmark[] = [
   { id: "chin", x: 160, y: 318 },
 ];
 
+const MESH_EDGES: Array<[string, string]> = [
+  ["hl-l", "hl-c"],
+  ["hl-c", "hl-r"],
+  ["hl-l", "tp-l"],
+  ["hl-r", "tp-r"],
+  ["tp-l", "br-lo"],
+  ["tp-r", "br-ro"],
+  ["br-lo", "br-li"],
+  ["br-ri", "br-ro"],
+  ["br-li", "e-lc"],
+  ["br-ri", "e-rc"],
+  ["e-lo", "e-lc"],
+  ["e-lc", "e-li"],
+  ["e-ri", "e-rc"],
+  ["e-rc", "e-ro"],
+  ["e-li", "n-root"],
+  ["e-ri", "n-root"],
+  ["n-root", "n-tip"],
+  ["n-tip", "n-al"],
+  ["n-tip", "n-ar"],
+  ["e-lc", "e-rc"],
+  ["ch-l", "n-al"],
+  ["ch-r", "n-ar"],
+  ["n-al", "m-l"],
+  ["n-ar", "m-r"],
+  ["m-l", "m-ul"],
+  ["m-ul", "m-r"],
+  ["m-l", "m-c"],
+  ["m-c", "m-r"],
+  ["m-l", "j-l"],
+  ["m-r", "j-r"],
+  ["j-l", "chin"],
+  ["j-r", "chin"],
+  ["tp-l", "ch-l"],
+  ["tp-r", "ch-r"],
+  ["ch-l", "j-l"],
+  ["ch-r", "j-r"],
+];
+
 const CALLOUTS = [
   {
     id: "e-rc",
@@ -79,6 +118,14 @@ function Contour({
   );
 }
 
+function landmarkById(id: string): Landmark {
+  const found = LANDMARKS.find((p) => p.id === id);
+  if (!found) {
+    throw new Error(`Unknown landmark id: ${id}`);
+  }
+  return found;
+}
+
 export function FaceWireframe() {
   return (
     <div className="face-viz">
@@ -93,6 +140,10 @@ export function FaceWireframe() {
             <stop offset="0%" stopColor="rgba(250,250,250,0.055)" />
             <stop offset="100%" stopColor="rgba(250,250,250,0)" />
           </linearGradient>
+          <radialGradient id="face-scan-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="rgba(193,104,63,0.35)" />
+            <stop offset="100%" stopColor="rgba(193,104,63,0)" />
+          </radialGradient>
         </defs>
 
         <ellipse
@@ -102,6 +153,17 @@ export function FaceWireframe() {
           rx="90"
           ry="122"
           fill="url(#face-fill)"
+        />
+
+        {/* Soft moving highlight that tracks the analysis scan */}
+        <ellipse
+          className="face-viz__scan-band"
+          cx="160"
+          cy="190"
+          rx="88"
+          ry="28"
+          fill="url(#face-scan-glow)"
+          aria-hidden="true"
         />
 
         {/* Outer contour — oval head with jaw taper */}
@@ -132,7 +194,6 @@ export function FaceWireframe() {
           d="M176 158 C184 148 200 148 208 158 C200 166 184 166 176 158Z"
         />
 
-        {/* Pupils */}
         <circle className="face-viz__pupil" cx="128" cy="156" r="2.5" />
         <circle className="face-viz__pupil" cx="192" cy="156" r="2.5" />
 
@@ -147,6 +208,25 @@ export function FaceWireframe() {
           d="M132 248 C144 242 176 242 188 248 C176 258 144 258 132 248Z"
         />
 
+        {/* Landmark mesh — drawn after contours, before dots */}
+        <g className="face-viz__mesh" aria-hidden="true">
+          {MESH_EDGES.map(([a, b], i) => {
+            const from = landmarkById(a);
+            const to = landmarkById(b);
+            return (
+              <line
+                key={`${a}-${b}`}
+                className="face-viz__mesh-edge"
+                x1={from.x}
+                y1={from.y}
+                x2={to.x}
+                y2={to.y}
+                style={{ animationDelay: `${0.55 + i * 0.018}s` }}
+              />
+            );
+          })}
+        </g>
+
         {/* Measurement guides */}
         <line className="face-viz__guide" x1="128" y1="156" x2="192" y2="156" />
         <line
@@ -159,8 +239,12 @@ export function FaceWireframe() {
         <line className="face-viz__guide" x1="100" y1="128" x2="220" y2="128" />
         <line className="face-viz__guide" x1="110" y1="212" x2="210" y2="212" />
 
-        {CALLOUTS.map((c) => (
-          <g key={c.id} className="face-viz__callout">
+        {CALLOUTS.map((c, i) => (
+          <g
+            key={c.id}
+            className="face-viz__callout"
+            style={{ animationDelay: `${1.15 + i * 0.18}s` }}
+          >
             <line
               x1={c.ax}
               y1={c.ay}
@@ -175,16 +259,26 @@ export function FaceWireframe() {
         ))}
 
         {LANDMARKS.map((p, i) => (
-          <circle
-            key={p.id}
-            className={
-              p.accent ? "face-viz__dot face-viz__dot--accent" : "face-viz__dot"
-            }
-            cx={p.x}
-            cy={p.y}
-            r={p.accent ? 3.5 : 2.2}
-            style={{ animationDelay: `${0.6 + i * 0.035}s` }}
-          />
+          <g key={p.id} className="face-viz__node">
+            {p.accent && (
+              <circle
+                className="face-viz__ring"
+                cx={p.x}
+                cy={p.y}
+                r={8}
+                style={{ animationDelay: `${0.7 + i * 0.035}s` }}
+              />
+            )}
+            <circle
+              className={
+                p.accent ? "face-viz__dot face-viz__dot--accent" : "face-viz__dot"
+              }
+              cx={p.x}
+              cy={p.y}
+              r={p.accent ? 3.5 : 2.2}
+              style={{ animationDelay: `${0.65 + i * 0.035}s` }}
+            />
+          </g>
         ))}
       </svg>
     </div>

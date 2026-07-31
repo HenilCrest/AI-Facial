@@ -139,7 +139,12 @@ class WebhookHandler:
             pipeline_trace(f"[Webhook] marked payment {payment.id} failed (type={event.type})")
             return None
 
-        return None
+        # Unreachable: the guard above already returned for any type outside
+        # `_SUCCESS_EVENT_TYPES | _FAILURE_EVENT_TYPES`, so one of the two
+        # branches always matches. Kept as a defensive total-return rather
+        # than falling off the end implicitly, and excluded from coverage so
+        # it does not read as an untested branch (TASK-12.1).
+        return None  # pragma: no cover
 
     def _apply_success(
         self, event_id: str, payment: Payment, session_object: Any

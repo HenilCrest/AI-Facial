@@ -740,6 +740,8 @@ body:has(.hero) .page-container {
   filter: blur(8px);
   pointer-events: none;
   z-index: 0;
+  transform-origin: center;
+  animation: hero-glow-pulse 3.6s ease-in-out 1.2s infinite;
 }
 
 .hero__corners {
@@ -758,26 +760,32 @@ body:has(.hero) .page-container {
   stroke-width: 1.5;
   stroke-linecap: square;
   vector-effect: non-scaling-stroke;
+  animation: hero-corner-breathe 3.6s ease-in-out 1.2s infinite;
 }
 
 .hero__scan {
   position: absolute;
   left: 10%;
   right: 10%;
-  height: 1px;
+  height: 2px;
   top: 18%;
   z-index: 3;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(193, 104, 63, 0.55) 20%,
-    rgba(250, 250, 250, 0.7) 50%,
-    rgba(193, 104, 63, 0.55) 80%,
+    rgba(193, 104, 63, 0.2) 12%,
+    rgba(193, 104, 63, 0.75) 35%,
+    rgba(250, 250, 250, 0.95) 50%,
+    rgba(193, 104, 63, 0.75) 65%,
+    rgba(193, 104, 63, 0.2) 88%,
     transparent
   );
+  box-shadow:
+    0 0 12px rgba(193, 104, 63, 0.45),
+    0 0 28px rgba(250, 250, 250, 0.12);
   opacity: 0;
-  animation: hero-scan 3.6s ease-in-out 1.2s infinite;
+  animation: hero-scan 3.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1.2s infinite;
 }
 
 .hero__stage .face-viz {
@@ -802,15 +810,37 @@ body:has(.hero) .page-container {
     top: 16%;
     opacity: 0;
   }
-  8% {
-    opacity: 0.85;
+  6% {
+    opacity: 1;
   }
-  92% {
-    opacity: 0.85;
+  94% {
+    opacity: 1;
   }
   100% {
     top: 84%;
     opacity: 0;
+  }
+}
+
+@keyframes hero-corner-breathe {
+  0%,
+  100% {
+    stroke: rgba(250, 250, 250, 0.4);
+  }
+  50% {
+    stroke: rgba(193, 104, 63, 0.75);
+  }
+}
+
+@keyframes hero-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
   }
 }
 
@@ -834,6 +864,13 @@ body:has(.hero) .page-container {
   animation: face-plate-in 0.9s ease-out 0.1s forwards;
 }
 
+.face-viz__scan-band {
+  opacity: 0;
+  transform-origin: 160px 190px;
+  animation: face-scan-band 3.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1.2s infinite;
+  pointer-events: none;
+}
+
 .face-viz__contour {
   fill: none;
   stroke: rgba(228, 233, 235, 0.45);
@@ -842,7 +879,9 @@ body:has(.hero) .page-container {
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: face-draw 1.2s ease-out forwards;
+  animation:
+    face-draw 1.25s cubic-bezier(0.4, 0, 0.2, 1) forwards,
+    face-contour-live 3.6s ease-in-out 1.6s infinite;
 }
 
 .face-viz__contour--primary {
@@ -855,17 +894,31 @@ body:has(.hero) .page-container {
 }
 
 .face-viz__pupil {
-  fill: rgba(250, 250, 250, 0.6);
+  fill: rgba(250, 250, 250, 0.65);
   opacity: 0;
-  animation: face-fade-in 0.4s ease-out 0.7s forwards;
+  animation:
+    face-fade-in 0.4s ease-out 0.7s forwards,
+    face-pupil-glow 3.6s ease-in-out 1.6s infinite;
+}
+
+.face-viz__mesh-edge {
+  stroke: rgba(228, 233, 235, 0.14);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  opacity: 0;
+  animation:
+    face-fade-in 0.45s ease-out forwards,
+    face-mesh-live 3.6s ease-in-out 1.8s infinite;
 }
 
 .face-viz__guide {
-  stroke: rgba(228, 233, 235, 0.2);
+  stroke: rgba(228, 233, 235, 0.22);
   stroke-width: 1;
   stroke-dasharray: 3 5;
   opacity: 0;
-  animation: face-fade-in 0.6s ease-out 0.9s forwards;
+  animation:
+    face-fade-in 0.6s ease-out 0.95s forwards,
+    face-guide-dash 2.8s linear 1.6s infinite;
 }
 
 .face-viz__guide--vertical {
@@ -873,29 +926,45 @@ body:has(.hero) .page-container {
 }
 
 .face-viz__dot {
-  fill: rgba(228, 233, 235, 0.8);
+  fill: rgba(228, 233, 235, 0.82);
   opacity: 0;
   transform-box: fill-box;
   transform-origin: center;
-  animation: face-dot-in 0.45s ease-out forwards;
+  animation:
+    face-dot-in 0.45s ease-out forwards,
+    face-dot-wave 3.6s ease-in-out 1.5s infinite;
 }
 
 .face-viz__dot--accent {
   fill: var(--color-bloom);
   animation:
     face-dot-in 0.45s ease-out forwards,
-    face-dot-pulse 2.4s ease-in-out 1.2s infinite;
+    face-dot-pulse 2.2s ease-in-out 1.3s infinite;
+}
+
+.face-viz__ring {
+  fill: none;
+  stroke: rgba(193, 104, 63, 0.55);
+  stroke-width: 1;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    face-ring-in 0.5s ease-out forwards,
+    face-ring-pulse 2.2s ease-in-out 1.4s infinite;
 }
 
 .face-viz__callout {
   opacity: 0;
-  animation: face-fade-in 0.5s ease-out 1.1s forwards;
+  animation:
+    face-fade-in 0.5s ease-out forwards,
+    face-callout-live 3.6s ease-in-out 2s infinite;
 }
 
 .face-viz__leader {
   stroke: var(--color-bloom);
   stroke-width: 1;
-  stroke-opacity: 0.6;
+  stroke-opacity: 0.65;
 }
 
 .face-viz__label {
@@ -911,13 +980,39 @@ body:has(.hero) .page-container {
   }
 }
 
+@keyframes face-contour-live {
+  0%,
+  100% {
+    stroke-opacity: 0.7;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+
 @keyframes face-dot-in {
   from {
     opacity: 0;
-    transform: scale(0.4);
+    transform: scale(0.35);
   }
   to {
     opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes face-dot-wave {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  70% {
+    opacity: 0.75;
     transform: scale(1);
   }
 }
@@ -926,9 +1021,34 @@ body:has(.hero) .page-container {
   0%,
   100% {
     opacity: 1;
+    transform: scale(1);
   }
   50% {
-    opacity: 0.55;
+    opacity: 0.65;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes face-ring-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+}
+
+@keyframes face-ring-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.2);
   }
 }
 
@@ -944,6 +1064,60 @@ body:has(.hero) .page-container {
   }
 }
 
+@keyframes face-scan-band {
+  0% {
+    transform: translateY(-110px);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.85;
+  }
+  92% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(110px);
+    opacity: 0;
+  }
+}
+
+@keyframes face-mesh-live {
+  0%,
+  100% {
+    stroke: rgba(228, 233, 235, 0.12);
+  }
+  50% {
+    stroke: rgba(193, 104, 63, 0.28);
+  }
+}
+
+@keyframes face-guide-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes face-pupil-glow {
+  0%,
+  100% {
+    fill: rgba(250, 250, 250, 0.55);
+  }
+  50% {
+    fill: rgba(193, 104, 63, 0.85);
+  }
+}
+
+@keyframes face-callout-live {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  45%,
+  60% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero__brand,
   .hero__headline,
@@ -955,8 +1129,13 @@ body:has(.hero) .page-container {
     transform: none;
   }
 
-  .hero__scan {
+  .hero__scan,
+  .hero__corners path,
+  .hero__stage-glow {
     animation: none !important;
+  }
+
+  .hero__scan {
     opacity: 0;
   }
 
@@ -965,10 +1144,18 @@ body:has(.hero) .page-container {
   .face-viz__guide,
   .face-viz__dot,
   .face-viz__callout,
-  .face-viz__pupil {
+  .face-viz__pupil,
+  .face-viz__mesh-edge,
+  .face-viz__ring,
+  .face-viz__scan-band {
     animation: none !important;
     opacity: 1;
     stroke-dashoffset: 0;
+    transform: none;
+  }
+
+  .face-viz__scan-band {
+    opacity: 0;
   }
 }
 
