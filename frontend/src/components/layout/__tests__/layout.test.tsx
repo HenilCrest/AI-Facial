@@ -17,8 +17,10 @@ import { Logo } from "../Logo";
 import { PageContainer } from "../PageContainer";
 
 const usePathname = jest.fn(() => "/");
+const replace = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => usePathname(),
+  useRouter: () => ({ push: jest.fn(), replace }),
 }));
 
 describe("Header", () => {

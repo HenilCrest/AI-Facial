@@ -10,6 +10,11 @@ jest.mock("@/services/userService", () => ({
   userService: { signin: jest.fn() },
 }));
 
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace }),
+}));
+
 const mockedUserService = userService as jest.Mocked<typeof userService>;
 
 const SIGNED_OUT = { user: null, isLoading: false, error: null } as const;
@@ -56,7 +61,7 @@ it("submits credentials and redirects to the dashboard on success", async () => 
     email: "jane@example.com",
     password: "correct-horse-battery",
   });
-  await waitFor(() => expect(window.location.href).toBe("/dashboard"));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
 });
 
 it("shows an identical-shape error for wrong credentials without redirecting", async () => {
@@ -69,5 +74,5 @@ it("shows an identical-shape error for wrong credentials without redirecting", a
   await user.click(screen.getByRole("button", { name: "Sign in" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("The email or password is incorrect.");
-  expect(window.location.href).toBe("http://localhost/signin");
+  expect(replace).not.toHaveBeenCalled();
 });

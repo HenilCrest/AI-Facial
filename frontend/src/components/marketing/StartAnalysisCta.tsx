@@ -4,6 +4,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { recordRedirectIntent } from "@/hooks/useRedirectIntent";
 import { useSession } from "@/hooks/useSession";
@@ -12,6 +13,7 @@ const QUESTIONNAIRE_PATH = "/questionnaire";
 const SIGNIN_PATH = "/signin";
 
 export function StartAnalysisCta() {
+  const router = useRouter();
   const { user, isLoading } = useSession();
   const [isResolving, setIsResolving] = useState(false);
 
@@ -19,13 +21,13 @@ export function StartAnalysisCta() {
     if (!isResolving || isLoading) return;
 
     if (user) {
-      window.location.href = QUESTIONNAIRE_PATH;
+      router.push(QUESTIONNAIRE_PATH);
       return;
     }
 
     recordRedirectIntent(QUESTIONNAIRE_PATH);
-    window.location.href = SIGNIN_PATH;
-  }, [isResolving, isLoading, user]);
+    router.push(SIGNIN_PATH);
+  }, [isResolving, isLoading, user, router]);
 
   return (
     <>

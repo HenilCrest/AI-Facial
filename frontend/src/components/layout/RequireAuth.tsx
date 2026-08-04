@@ -5,15 +5,10 @@
 // Complements `middleware.ts`, which does a fast cookie-presence check at
 // the edge. This component re-verifies against `GET /api/v1/auth/me` so an
 // expired or forged cookie cannot render gated UI.
-//
-// A full-page redirect (`window.location.href`, not client-side router
-// navigation) is used deliberately — same pattern `CheckoutButton.tsx`
-// already uses for its own external redirect — so this component has no
-// dependency on `next/navigation`'s router context, keeping every gated
-// page's existing tests unaffected by this wrapper.
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { SIGN_IN_PATH } from "@/config/authRoutes";
 import { useHasMounted } from "@/hooks/useHasMounted";
@@ -25,6 +20,7 @@ export interface RequireAuthProps {
 }
 
 export function RequireAuth({ children }: RequireAuthProps) {
+  const router = useRouter();
   const { user, isLoading } = useSession();
   // Keep SSR and the first client paint identical (loading shell only) so
   // gated page trees cannot hydrate-mismatch against the session bootstrap.
@@ -35,8 +31,8 @@ export function RequireAuth({ children }: RequireAuthProps) {
     const intentPath = `${window.location.pathname}${window.location.search}`;
     recordRedirectIntent(window.location.pathname);
     const next = encodeURIComponent(intentPath);
-    window.location.href = `${SIGN_IN_PATH}?next=${next}`;
-  }, [hasMounted, isLoading, user]);
+    router.replace(`${SIGN_IN_PATH}?next=${next}`);
+  }, [hasMounted, isLoading, user, router]);
 
   // Never renders the underlying page (or lets it trigger a data fetch)
   // for a signed-out visitor — only a loading state until either the

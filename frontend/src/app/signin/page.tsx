@@ -3,6 +3,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { GuestOnly } from "@/components/layout/GuestOnly";
 import { Button } from "@/components/ui/Button";
@@ -10,10 +11,13 @@ import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { resolvePostAuthPath } from "@/hooks/useRedirectIntent";
+import { useSession } from "@/hooks/useSession";
 import { ApiError } from "@/services/apiClient";
 import { userService } from "@/services/userService";
 
 export default function SigninPage() {
+  const router = useRouter();
+  const { setUser } = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,9 +28,9 @@ export default function SigninPage() {
     setError(null);
     setIsSubmitting(true);
     try {
-      await userService.signin({ email, password });
-      // Full reload — same reasoning as the signup page.
-      window.location.href = resolvePostAuthPath();
+      const signedIn = await userService.signin({ email, password });
+      setUser(signedIn);
+      router.replace(resolvePostAuthPath());
     } catch (cause) {
       setIsSubmitting(false);
       setError(cause instanceof ApiError ? cause.message : "Unable to sign in. Please try again.");

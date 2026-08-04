@@ -26,6 +26,7 @@ function SessionProbe() {
       <li>user: {session.user ? session.user.email : "null"}</li>
       <li>isLoading: {String(session.isLoading)}</li>
       <li>error: {String(session.error)}</li>
+      <li>setUser: {typeof session.setUser}</li>
     </ul>
   );
 }

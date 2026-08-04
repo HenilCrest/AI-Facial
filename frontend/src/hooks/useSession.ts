@@ -8,13 +8,18 @@
 // resolves to `user: null`, the same as any other unreachable-backend case,
 // since both mean "we don't know who's signed in" for the purposes of every
 // consumer (`RequireAuth`, the nav).
+//
+// `setUser` lets Sign In / Sign Up / Sign Out update that state and then
+// navigate with the Next.js router (client-side), instead of a hard reload.
 "use client";
 
 import {
   createContext,
   createElement,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -26,9 +31,14 @@ export interface SessionState {
   error: Error | null;
 }
 
+export interface SessionContextValue extends SessionState {
+  /** Update session after sign-in/sign-up/sign-out without a full page reload. */
+  setUser: (user: CurrentUser | null) => void;
+}
+
 const INITIAL_STATE: SessionState = { user: null, isLoading: true, error: null };
 
-const SessionContext = createContext<SessionState | null>(null);
+const SessionContext = createContext<SessionContextValue | null>(null);
 
 export interface SessionProviderProps {
   children: ReactNode;
@@ -44,9 +54,10 @@ export interface SessionProviderProps {
 
 export function SessionProvider({ children, value }: SessionProviderProps) {
   const [state, setState] = useState<SessionState>(value ?? INITIAL_STATE);
+  const usingOverride = value !== undefined;
 
   useEffect(() => {
-    if (value !== undefined) return;
+    if (usingOverride) return;
     let ignore = false;
 
     userService
@@ -66,10 +77,23 @@ export function SessionProvider({ children, value }: SessionProviderProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return createElement(SessionContext.Provider, { value: state }, children);
+  useEffect(() => {
+    if (value !== undefined) setState(value);
+  }, [value]);
+
+  const setUser = useCallback((user: CurrentUser | null) => {
+    setState((prev) => ({ ...prev, user, isLoading: false, error: null }));
+  }, []);
+
+  const contextValue = useMemo<SessionContextValue>(
+    () => ({ ...state, setUser }),
+    [state, setUser],
+  );
+
+  return createElement(SessionContext.Provider, { value: contextValue }, children);
 }
 
-export function useSession(): SessionState {
+export function useSession(): SessionContextValue {
   const context = useContext(SessionContext);
   if (context === null) {
     throw new Error("useSession must be used within a SessionProvider.");

@@ -3,6 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { SessionProvider } from "@/hooks/useSession";
 import { RequireAuth } from "../RequireAuth";
 
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace }),
+}));
+
 function renderGated(sessionValue: Parameters<typeof SessionProvider>[0]["value"]) {
   return render(
     <SessionProvider value={sessionValue}>
@@ -14,6 +19,7 @@ function renderGated(sessionValue: Parameters<typeof SessionProvider>[0]["value"
 }
 
 beforeEach(() => {
+  replace.mockClear();
   window.sessionStorage.clear();
   Object.defineProperty(window, "location", {
     configurable: true,
@@ -37,7 +43,7 @@ it("redirects to sign-in, recording the intended path, and never renders the pag
 
   expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   await waitFor(() =>
-    expect(window.location.href).toBe("/signin?next=%2Fquestionnaire"),
+    expect(replace).toHaveBeenCalledWith("/signin?next=%2Fquestionnaire"),
   );
   expect(window.sessionStorage.getItem("auth_redirect_intent")).toBe("/questionnaire");
 });

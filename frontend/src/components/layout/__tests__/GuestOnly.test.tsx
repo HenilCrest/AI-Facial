@@ -3,6 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { SessionProvider } from "@/hooks/useSession";
 import { GuestOnly } from "../GuestOnly";
 
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace }),
+}));
+
 function renderGuest(sessionValue: Parameters<typeof SessionProvider>[0]["value"]) {
   return render(
     <SessionProvider value={sessionValue}>
@@ -14,10 +19,7 @@ function renderGuest(sessionValue: Parameters<typeof SessionProvider>[0]["value"
 }
 
 beforeEach(() => {
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: { href: "http://localhost/signin" },
-  });
+  replace.mockClear();
 });
 
 it("renders children for a signed-out visitor", async () => {
@@ -41,5 +43,5 @@ it("redirects a signed-in visitor to the dashboard", async () => {
   });
 
   expect(screen.queryByText("Auth form")).not.toBeInTheDocument();
-  await waitFor(() => expect(window.location.href).toBe("/dashboard"));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
 });

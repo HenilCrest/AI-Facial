@@ -10,6 +10,11 @@ jest.mock("@/services/userService", () => ({
   userService: { signup: jest.fn() },
 }));
 
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace }),
+}));
+
 const mockedUserService = userService as jest.Mocked<typeof userService>;
 
 const SIGNED_OUT = { user: null, isLoading: false, error: null } as const;
@@ -56,7 +61,7 @@ it("submits email/password and redirects to the fallback dashboard on success", 
     email: "jane@example.com",
     password: "correct-horse-battery",
   });
-  await waitFor(() => expect(window.location.href).toBe("/dashboard"));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
 });
 
 it("redirects to a recorded intent (e.g. Questionnaire) instead of the dashboard when one exists", async () => {
@@ -73,7 +78,7 @@ it("redirects to a recorded intent (e.g. Questionnaire) instead of the dashboard
   await user.type(screen.getByLabelText("Password"), "correct-horse-battery");
   await user.click(screen.getByRole("button", { name: "Sign up" }));
 
-  await waitFor(() => expect(window.location.href).toBe("/questionnaire"));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/questionnaire"));
 });
 
 it("shows a duplicate-email error without redirecting", async () => {
@@ -86,5 +91,5 @@ it("shows a duplicate-email error without redirecting", async () => {
   await user.click(screen.getByRole("button", { name: "Sign up" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("This email is already registered.");
-  expect(window.location.href).toBe("http://localhost/signup");
+  expect(replace).not.toHaveBeenCalled();
 });

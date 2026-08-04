@@ -3,6 +3,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { GuestOnly } from "@/components/layout/GuestOnly";
 import { Button } from "@/components/ui/Button";
@@ -10,10 +11,13 @@ import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { resolvePostAuthPath } from "@/hooks/useRedirectIntent";
+import { useSession } from "@/hooks/useSession";
 import { ApiError } from "@/services/apiClient";
 import { userService } from "@/services/userService";
 
 export default function SignupPage() {
+  const router = useRouter();
+  const { setUser } = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,11 +28,9 @@ export default function SignupPage() {
     setError(null);
     setIsSubmitting(true);
     try {
-      await userService.signup({ email, password });
-      // Full reload so every provider (SessionProvider included) bootstraps
-      // fresh against the now-set session cookie, same as `RequireAuth`'s
-      // own redirect — landing on whichever page the visitor was headed to.
-      window.location.href = resolvePostAuthPath();
+      const signedUp = await userService.signup({ email, password });
+      setUser(signedUp);
+      router.replace(resolvePostAuthPath());
     } catch (cause) {
       setIsSubmitting(false);
       setError(

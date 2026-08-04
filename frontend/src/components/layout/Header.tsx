@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "./Logo";
 import { useHasMounted } from "@/hooks/useHasMounted";
 import { useSession } from "@/hooks/useSession";
@@ -15,7 +15,8 @@ function isAnalysisFocusPath(pathname: string): boolean {
 
 export function Header() {
   const pathname = usePathname();
-  const { user, isLoading } = useSession();
+  const router = useRouter();
+  const { user, isLoading, setUser } = useSession();
   // Defer auth-dependent nav until after mount so SSR HTML matches the
   // client's first paint (avoids session/isLoading hydration mismatches).
   const hasMounted = useHasMounted();
@@ -28,10 +29,8 @@ export function Header() {
     try {
       await userService.signout();
     } finally {
-      // Full reload so every provider (SessionProvider included) re-bootstraps
-      // from scratch against the now-cleared cookie — the same "always a hard
-      // navigation for auth transitions" approach `RequireAuth` uses.
-      window.location.href = "/";
+      setUser(null);
+      router.replace("/");
     }
   }
 

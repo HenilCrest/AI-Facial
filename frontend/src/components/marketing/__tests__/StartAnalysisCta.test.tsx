@@ -3,6 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { SessionProvider } from "@/hooks/useSession";
 import { StartAnalysisCta } from "../StartAnalysisCta";
 
+const push = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace: jest.fn() }),
+}));
+
 function renderCta(sessionValue: Parameters<typeof SessionProvider>[0]["value"]) {
   return render(
     <SessionProvider value={sessionValue}>
@@ -12,11 +17,8 @@ function renderCta(sessionValue: Parameters<typeof SessionProvider>[0]["value"])
 }
 
 beforeEach(() => {
+  push.mockClear();
   window.sessionStorage.clear();
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: { href: "http://localhost/" },
-  });
 });
 
 it("shows a loader then navigates to the questionnaire when signed in", async () => {
@@ -30,7 +32,7 @@ it("shows a loader then navigates to the questionnaire when signed in", async ()
   await user.click(screen.getByRole("button", { name: /Start my analysis/i }));
 
   expect(screen.getByText("Loading...")).toBeInTheDocument();
-  await waitFor(() => expect(window.location.href).toBe("/questionnaire"));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/questionnaire"));
 });
 
 it("shows a loader, records questionnaire intent, then navigates to sign-in when signed out", async () => {
@@ -40,7 +42,7 @@ it("shows a loader, records questionnaire intent, then navigates to sign-in when
   await user.click(screen.getByRole("button", { name: /Start my analysis/i }));
 
   expect(screen.getByText("Loading...")).toBeInTheDocument();
-  await waitFor(() => expect(window.location.href).toBe("/signin"));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/signin"));
   expect(window.sessionStorage.getItem("auth_redirect_intent")).toBe("/questionnaire");
 });
 
@@ -51,5 +53,5 @@ it("keeps the loader up while the session is still resolving", async () => {
   await user.click(screen.getByRole("button", { name: /Start my analysis/i }));
 
   expect(screen.getByText("Loading...")).toBeInTheDocument();
-  expect(window.location.href).toBe("http://localhost/");
+  expect(push).not.toHaveBeenCalled();
 });
