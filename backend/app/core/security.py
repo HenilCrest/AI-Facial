@@ -1,9 +1,9 @@
-"""Security primitives (session/auth support for TASK-5.1).
+"""Security primitives: session tokens (TASK-3.7) and password hashing (TASK-5.4).
 
-Mechanism-agnostic — issues and verifies an opaque, tamper-evident session
-token (TASK-3.7). Deliberately does not implement password hashing, OAuth,
-or email verification; which authentication mechanism ultimately consumes
-this primitive is Open Item #1, resolved at the TASK-5.1 checkpoint.
+Session-token issuance/verification is mechanism-agnostic and predates the
+authentication decision; password hashing was added once account-based
+authentication was confirmed (Open Item #1, resolved — `DATABASE.md`
+§5.1: "salted hash (bcrypt/argon2)").
 """
 
 import base64
@@ -13,6 +13,8 @@ import json
 import time
 from dataclasses import dataclass
 from typing import Any
+
+import bcrypt
 
 SESSION_TOKEN_DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
 
@@ -95,3 +97,26 @@ def _decode(token: str, secret: str) -> dict[str, Any]:
 def _sign(body: bytes, secret: str) -> str:
     digest = hmac.new(secret.encode(), body, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def hash_password(password: str) -> str:
+    """Hash `password` with a per-call bcrypt salt.
+
+    The plaintext is never persisted, logged, or returned — only this
+    hash (`DATABASE.md` §5.1, `API_SPEC.md` §8.0.1 Business Rules).
+    """
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Verify `password` against a previously hashed value.
+
+    Returns `False` (rather than raising) for a malformed stored hash —
+    e.g. the `!unusable` sentinel `app/db/models/user.py` uses for
+    ORM-fixture rows that were never a real signup — so a lookup against
+    such a row fails closed as "wrong credentials," not a `500`.
+    """
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except ValueError:
+        return False

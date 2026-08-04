@@ -283,9 +283,9 @@ class TestRenderAndStore:
 
 
 class TestEnrichmentWiring:
-    """`ReportService`'s use of `enrichment.py` — fully opt-in, and never
-    lets enrichment success/failure affect the persisted `analysis_content`
-    (module docstring: only this one PDF render is ever affected)."""
+    """`ReportService`'s use of `enrichment.py` — opt-in via enrichment
+    client; on success, richer fields are persisted so the on-screen
+    report matches the detailed PDF (client-directed 2026-08-03)."""
 
     def test_no_client_means_enrichment_is_never_attempted(
         self, db_session: Session, service: ReportService, monkeypatch: pytest.MonkeyPatch
@@ -322,9 +322,30 @@ class TestEnrichmentWiring:
         state = service_with_enrichment.get_download(owner.id, analysis.id)
 
         distinctive_text = "a wholly distinctive enriched observation string"
+        enriched_payload = {
+            key: {
+                "summary": f"{key} summary",
+                "observations": distinctive_text if key == "hair" else f"{key} observations",
+                "strengths": f"{key} strength",
+                "recommendations": [f"{key} tip"],
+            }
+            for key in (
+                "hair",
+                "brows",
+                "eyes",
+                "nose",
+                "cheeks",
+                "jaw",
+                "lips",
+                "chin",
+                "skin",
+                "neck",
+                "ears",
+            )
+        }
 
         def _fake_enrich(**_kwargs: object) -> dict:
-            return {"hair": {"summary": "x", "observations": distinctive_text}}
+            return enriched_payload
 
         monkeypatch.setattr(report_service_module, "enrich_analysis_content", _fake_enrich)
 
@@ -334,10 +355,10 @@ class TestEnrichmentWiring:
         assert refreshed is not None
         pdf_bytes = service_with_enrichment.read_pdf_bytes(refreshed)
         assert pdf_bytes.startswith(b"%PDF")
-        # The persisted analysis_content is untouched — enrichment never
-        # writes back to the database (module docstring's core guarantee).
+        # Enrichment is persisted so the on-screen report matches the PDF.
         db_session.refresh(analysis)
-        assert analysis.analysis_content == {"hair": {"summary": "Testing summary."}}
+        assert analysis.analysis_content == enriched_payload
+        assert analysis.analysis_content["hair"]["observations"] == distinctive_text
 
     def test_enrichment_failure_falls_back_to_original_content(
         self, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -368,6 +389,8 @@ class TestEnrichmentWiring:
         refreshed = ReportFileRepository(db_session).get_latest_generated(analysis.id)
         assert refreshed is not None
         assert service_with_enrichment.read_pdf_bytes(refreshed).startswith(b"%PDF")
+        db_session.refresh(analysis)
+        assert analysis.analysis_content == {"hair": {"summary": "Testing summary."}}
 
 
 class TestReadPdfBytes:

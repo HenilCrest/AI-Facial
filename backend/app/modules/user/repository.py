@@ -8,6 +8,7 @@ directly.
 import uuid
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models.user import User
@@ -23,18 +24,18 @@ class UserRepository:
         """Return the user row with `user_id`, or `None` if it doesn't exist."""
         return self._db.get(User, user_id)
 
-    def create(self) -> User:
-        """Create and flush a new, identity-only user row (guest bootstrap).
+    def get_by_email(self, email: str) -> User | None:
+        """Return the user row with `email`, or `None` if it doesn't exist."""
+        return self._db.execute(select(User).where(User.email == email)).scalar_one_or_none()
 
-        No `email` is set — this is the minimal anonymous identity anchor
-        `DATABASE.md` §5.1 designs for; email capture is not part of Phase 1.
-        """
-        user = User()
+    def create(self, email: str, password_hash: str) -> User:
+        """Create and flush a new account row (TASK-5.4 signup)."""
+        user = User(email=email, password_hash=password_hash)
         self._db.add(user)
         self._db.flush()
         return user
 
     def update_last_seen(self, user: User, timestamp: datetime) -> None:
-        """Persist `timestamp` as `user.last_seen_at` (TASK-5.2)."""
+        """Persist `timestamp` as `user.last_seen_at`."""
         user.last_seen_at = timestamp
         self._db.add(user)

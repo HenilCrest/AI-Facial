@@ -81,6 +81,14 @@ class FacialAnalysisRepository:
         )
         return items, total
 
+    def count_unlocked_by_user(self, user_id: uuid.UUID) -> int:
+        """Return how many of `user_id`'s analyses are unlocked (dashboard stats)."""
+        return (
+            self._db.query(FacialAnalysis)
+            .filter(FacialAnalysis.user_id == user_id, FacialAnalysis.is_unlocked.is_(True))
+            .count()
+        )
+
     def mark_processing(self, analysis: FacialAnalysis) -> FacialAnalysis:
         """Transition `pending -> processing` (start of the CV stage).
 
@@ -127,6 +135,24 @@ class FacialAnalysisRepository:
         analysis.prompt_version = prompt_version
         analysis.status = "completed"
         self._db.commit()
+        return analysis
+
+    def replace_analysis_content(
+        self, analysis: FacialAnalysis, analysis_content: Mapping[str, Any]
+    ) -> FacialAnalysis:
+        """Replace `analysis_content` on an already-`completed` analysis.
+
+        Client-directed exception to the usual "completed analyses are
+        locked" rule: report enrichment expands the Phase 8 terse
+        summaries into the richer field set the on-screen report and PDF
+        both render (`observations` / `strengths` / `recommendations`).
+        Persisting that expansion here means the on-screen report matches
+        the detailed PDF, instead of enrichment remaining PDF-only and
+        transient. Flushes only — the caller's session owns the commit
+        (matches `report/repository.py`).
+        """
+        analysis.analysis_content = dict(analysis_content)
+        self._db.flush()
         return analysis
 
     def mark_failed(self, analysis: FacialAnalysis) -> FacialAnalysis:

@@ -10,6 +10,7 @@ import { render, screen } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { Input } from "../Input";
 import { Modal } from "../Modal";
+import { PasswordInput } from "../PasswordInput";
 import { ProgressBar } from "../ProgressBar";
 import { Select } from "../Select";
 
@@ -62,6 +63,35 @@ describe("Input", () => {
     expect(input).toHaveAttribute("type", "email");
     expect(input).toHaveClass("extra");
     expect(input).toHaveValue("a@b.co");
+  });
+});
+
+describe("PasswordInput", () => {
+  it("starts masked and toggles visibility with the show/hide control", async () => {
+    const user = userEvent.setup();
+    render(<PasswordInput label="Password" />);
+
+    const input = screen.getByLabelText("Password");
+    expect(input).toHaveAttribute("type", "password");
+
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(input).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide password" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(input).toHaveAttribute("type", "password");
+  });
+
+  it("associates its label and accepts typed input", async () => {
+    const user = userEvent.setup();
+    render(<PasswordInput label="Password" />);
+
+    const input = screen.getByLabelText("Password");
+    await user.type(input, "secret-value");
+    expect(input).toHaveValue("secret-value");
   });
 });
 

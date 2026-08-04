@@ -23,20 +23,23 @@ export function QuestionStep({ question, value, onChange }: QuestionStepProps) {
     const maxLength = question.max_length ?? undefined;
 
     return (
-      <fieldset className="questionnaire-step">
-        <label className="questionnaire-step__text" htmlFor={fieldId}>
+      <fieldset className="border-0 m-0 p-0">
+        <label
+          className="block text-lg font-semibold text-ink p-0 m-0 mb-md max-w-[52ch]"
+          htmlFor={fieldId}
+        >
           {question.text}
         </label>
         <textarea
           id={fieldId}
-          className="ui-field__control questionnaire-step__textarea"
+          className="w-full resize-y font-[inherit] border border-mist rounded-sm px-md py-sm text-md bg-canvas text-ink focus:outline focus:outline-2 focus:outline-bloom focus:outline-offset-1"
           value={text}
           maxLength={maxLength}
           rows={4}
           onChange={(event) => onChange(event.target.value)}
         />
         {maxLength !== undefined && (
-          <span className="questionnaire-step__char-count">
+          <span className="block text-sm text-slate text-right mt-xs">
             {text.length}/{maxLength}
           </span>
         )}
@@ -71,15 +74,17 @@ export function QuestionStep({ question, value, onChange }: QuestionStepProps) {
   }
 
   return (
-    <fieldset className="questionnaire-step">
-      <legend className="questionnaire-step__text">{question.text}</legend>
+    <fieldset className="border-0 m-0 p-0">
+      <legend className="text-lg font-semibold text-ink p-0 m-0 mb-md max-w-[52ch]">
+        {question.text}
+      </legend>
       {isMulti && question.max_selections != null && (
-        <p className="questionnaire-step__hint">
+        <p className="text-sm text-slate m-0 mb-sm">
           Choose up to {question.max_selections} ({selectedOptions?.length ?? 0} selected)
         </p>
       )}
       <div
-        className="questionnaire-step__options"
+        className="flex flex-wrap gap-sm max-sm:flex-col max-sm:items-stretch"
         role={isMulti ? "group" : "radiogroup"}
         aria-label={question.text}
       >
@@ -90,6 +95,7 @@ export function QuestionStep({ question, value, onChange }: QuestionStepProps) {
               key={option}
               type="button"
               variant={selected ? "primary" : "secondary"}
+              className="max-sm:w-full max-sm:justify-center"
               aria-pressed={selected}
               disabled={isMulti && !selected && atMaxSelections}
               onClick={() => handleSelect(option)}

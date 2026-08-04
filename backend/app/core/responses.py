@@ -14,6 +14,9 @@ class ApiErrorDetail(TypedDict, total=False):
 
     field: str
     code: str
+    # Optional human detail (e.g. per-guideline failure text when a photo
+    # upload is rejected without persisting a row).
+    message: str
 
 
 def success_response(data: dict[str, Any] | None, message: str) -> dict[str, Any]:

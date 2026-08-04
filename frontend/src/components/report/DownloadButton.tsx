@@ -72,8 +72,13 @@ export function DownloadButton({ facialAnalysisId }: DownloadButtonProps) {
   }
 
   return (
-    <div className="download-button">
-      <Button onClick={handleClick} disabled={state === "generating"} variant="secondary">
+    <div className="max-lg:block max-lg:w-full">
+      <Button
+        className="max-lg:w-full"
+        onClick={handleClick}
+        disabled={state === "generating"}
+        variant="primary"
+      >
         {state === "generating" ? "Generating your PDF..." : "Download PDF"}
       </Button>
       {state === "error" && error && <ErrorMessage message={error} onRetry={handleClick} />}

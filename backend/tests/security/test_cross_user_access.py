@@ -301,12 +301,20 @@ class TestCrossUserReadsAreRejected:
     def test_an_unauthenticated_caller_is_denied(
         self, app: FastAPI, victim: Victim, endpoint: OwnedEndpoint
     ) -> None:
-        """A brand-new anonymous session bootstraps an identity owning nothing."""
-        anonymous = TestClient(app, base_url="https://testserver")
+        """TASK-5.3/TASK-5.7: no anonymous-bootstrap fallback exists anymore.
 
-        response = anonymous.request(endpoint.method, _url(endpoint, victim))
+        A request carrying no session credential at all must be rejected
+        with exactly `401` — never transparently issued a new identity
+        (which would previously have resolved to 200/403/404 depending on
+        the endpoint, per the superseded anonymous-session design).
+        """
+        no_session = TestClient(app, base_url="https://testserver")
 
-        assert response.status_code in (401, 403, 404)
+        response = no_session.request(endpoint.method, _url(endpoint, victim))
+
+        assert response.status_code == 401, (
+            f"{endpoint.label} returned {response.status_code} to an unauthenticated request"
+        )
         assert victim.canary not in response.text
 
     @pytest.mark.parametrize("endpoint", ENDPOINTS, ids=_ENDPOINT_IDS)

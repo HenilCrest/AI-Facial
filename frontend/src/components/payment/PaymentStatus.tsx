@@ -6,7 +6,6 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -53,28 +52,40 @@ export function PaymentStatus({ paymentId, onRetry }: PaymentStatusProps) {
     }
   }, [status, polling.data, router, showSuccess, showError]);
 
+  const panelBase =
+    "flex flex-col items-center justify-center gap-md w-full text-center min-h-[240px] max-lg:min-h-[200px] max-sm:min-h-0 p-2xl px-xl max-lg:p-xl max-lg:px-md max-sm:p-lg max-sm:px-sm bg-canvas border border-mist rounded-lg";
+
   if (polling.error) {
     return (
-      <Card className="payment-status">
+      <div className={`${panelBase} items-stretch text-left`}>
         <ErrorMessage message={polling.error.message} onRetry={onRetry} />
-      </Card>
+      </div>
     );
   }
 
   if (status === "failed" || status === "refunded") {
     return (
-      <Card className="payment-status">
+      <div className={`${panelBase} items-stretch text-left`}>
         <ErrorMessage
           message="Your payment could not be confirmed. Please try again."
           onRetry={onRetry}
         />
-      </Card>
+      </div>
     );
   }
 
   return (
-    <Card className="payment-status">
-      <LoadingSpinner message="Confirming your payment..." />
-    </Card>
+    <div className={panelBase}>
+      <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate">
+        Payment
+      </span>
+      <h2 className="m-0 text-[clamp(1.35rem,2.5vw,1.75rem)] font-[650] tracking-[-0.03em] leading-[1.2] text-ink">
+        Confirming your payment
+      </h2>
+      <p className="m-0 max-w-[28rem] text-slate text-md leading-[1.55]">
+        This usually takes a few seconds. Please keep this page open.
+      </p>
+      <LoadingSpinner stacked message="Waiting for payment confirmation..." />
+    </div>
   );
 }

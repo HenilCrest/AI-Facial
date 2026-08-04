@@ -82,6 +82,15 @@ The **computer vision layer (MediaPipe + OpenCV)** and the **AI layer (open-sour
 - **Outputs:** JSON responses, generated PDFs, persisted records.
 - **Dependencies:** PostgreSQL, the computer vision layer, the AI layer, Stripe, file storage.
 
+### 4.2a User Module (Authentication)
+
+- **Purpose:** Anchors identity and enforces the authentication/ownership invariant every other module depends on.
+- **Responsibilities:** Account creation (sign up) with hashed password storage; credential verification (sign in); session-cookie issuance and verification; session invalidation (sign out); resolving the current authenticated user for every downstream module's ownership checks (`get_current_user`); post-authentication redirect-intent resolution against a hardcoded internal allow-list.
+- **Inputs:** Sign-up/sign-in credentials, the session cookie on every subsequent request.
+- **Outputs:** A signed, HttpOnly session cookie; the resolved `users.id` for the authenticated request.
+- **Dependencies:** Database.
+- **✅ Confirmed (supersedes the prior open assumption in this section):** Account-based, session-cookie authentication is required before the questionnaire, upload, analysis, checkout, dashboard, and report steps — only the public landing page is accessible without an account. This resolves Open Question 1 in §15. See §9 for the full security posture and the confirmed navigation invariant.
+
 ### 4.3 Questionnaire Module
 
 - **Purpose:** Captures and validates the branching onboarding questionnaire.
@@ -254,9 +263,11 @@ sequenceDiagram
 
 ## 9. Security Architecture
 
-- **Authentication strategy:** A session or account mechanism is required at minimum to scope the dashboard to "my reports." The specific method is not confirmed by the source documents — see Open Questions.
-- **Authorization:** Every report, analysis, or PDF fetch must verify ownership against the authenticated session/user before returning data, preventing access via a guessed or shared identifier.
-- **Image upload security:** Validate file type and size before any processing; strip metadata (e.g. EXIF/GPS) on upload; store in access-controlled storage rather than a publicly listable path.
+- **Authentication strategy (✅ confirmed, supersedes the prior Open Question):** Account-based, session-cookie authentication (HttpOnly, Secure, `SameSite=lax`), per `BRD.md` §9/§11 and `docs/CLAUDE_v1.md` §14. A user must sign up or sign in before the questionnaire, upload, analysis, checkout, dashboard, and report/download steps — only the public landing page is guest-accessible. Every module's `get_current_user` dependency (§4.2a) resolves the authenticated identity from this cookie and rejects a missing or invalid one with `401`; no endpoint transparently bootstraps an anonymous identity. This resolves Open Question 1 in §15.
+- **Navigation invariant (✅ confirmed):** A signed-out visitor who clicks "Start My Analysis" is routed to Sign In/Sign Up first, then into the questionnaire on success. A signed-out visitor who clicks "Sign In"/"Sign Up" directly from the landing-page nav lands on the Dashboard on success, not the questionnaire. "Start New Analysis" from the Dashboard goes to the questionnaire. Post-authentication redirects resolve only against a small, hardcoded allow-list of internal paths — never an arbitrary client-supplied URL (open-redirect prevention).
+- **CSRF protection (✅ confirmed):** Because authentication is now a real, credentialed session rather than a bootstrap convenience, state-changing requests (POST/PUT/DELETE) require CSRF protection — the `SameSite=lax` cookie attribute plus a CSRF token on mutating endpoints.
+- **Authorization:** Every report, analysis, or PDF fetch must verify ownership against the authenticated session/user before returning data, preventing access via a guessed or shared identifier. Never trust a client-supplied `user_id`.
+- **Image upload security:** Validate file type and size before any processing; strip metadata (e.g. EXIF/GPS) on upload; store in access-controlled storage (§4.11 — Cloudflare R2 in the actual implementation, per `backend/app/core/storage/factory.py`; this section's storage-backend Open Question has not yet been updated to reflect that decision) rather than a publicly listable path. Retrieval is always brokered through an authorized backend endpoint that re-checks `user_id` ownership — a valid storage object key alone is never sufficient to retrieve another user's file.
 - **API key management:** Any credentials required by the LLM runtime, Stripe, and the database must be stored via Replit's secrets mechanism, never committed to source or exposed to the client.
 - **Environment variables:** Configuration such as database connection strings, Stripe keys, and LLM runtime configuration are injected via environment variables, not hardcoded.
 - **HTTPS:** All traffic served over HTTPS; provided by Replit's hosting environment.
@@ -379,7 +390,7 @@ The module boundaries defined in Section 4, and the structured analysis JSON as 
 
 The following are genuinely unresolved in the source documents and are not answered by assumption in this document:
 
-1. **Authentication approach:** A dashboard requiring per-user report access is confirmed, but the specific authentication method (email/password, magic link, anonymous-session-upgrade, etc.) is not specified.
+1. ~~**Authentication approach:** A dashboard requiring per-user report access is confirmed, but the specific authentication method (email/password, magic link, anonymous-session-upgrade, etc.) is not specified.~~ **Resolved (see §4.2a, §9):** account-based, session-cookie authentication (email + hashed password) is required before the questionnaire, upload, analysis, checkout, dashboard, and report/download steps, per `BRD.md` §9/§11. The current implementation (`backend/app/modules/user/`) still reflects the prior anonymous-session default and needs to be rebuilt against this confirmed direction — see `TASKS.md` Phase 5.
 2. **Image retention and deletion policy:** No consent or retention policy for uploaded facial photos has been defined, despite the biometric/privacy sensitivity noted in the requirement engineering analysis.
 3. **Image storage strategy:** Whether uploaded photos and generated PDFs live in Replit-native storage or an external object store is not confirmed.
 4. **Report/schema versioning:** No policy exists for how older reports remain renderable if the structured analysis schema changes.

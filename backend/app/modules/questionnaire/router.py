@@ -46,11 +46,10 @@ def submit_questionnaire_response(
     user: User = Depends(get_current_user),
     service: QuestionnaireService = Depends(get_questionnaire_service),
 ) -> dict[str, Any]:
-    """`POST /api/v1/questionnaire/responses` (§8.2) — guest-compatible.
+    """`POST /api/v1/questionnaire/responses` (§8.2) — requires authentication (TASK-5.3).
 
-    `get_current_user` transparently bootstraps an anonymous identity when
-    none exists yet (`API_SPEC.md` §4), so this endpoint works without a
-    pre-existing account.
+    `get_current_user` rejects a missing/invalid session with `401`
+    (`API_SPEC.md` §4) — there is no anonymous-bootstrap fallback.
     """
     response = service.submit_response(user.id, payload.responses, payload.completed)
     data = QuestionnaireResponseCreatedSchema.model_validate(response).model_dump(mode="json")

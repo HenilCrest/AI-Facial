@@ -9,13 +9,11 @@ richer field set `REPORT_TEMPLATE.md` §6 describes (`observations`,
 time (`report/service.py::render_and_store`) — `pdf_generator.py` already
 renders every one of those fields defensively.
 
-Never mutates or replaces the persisted `facial_analyses.analysis_content`
-— that stays the single source of truth (`DATABASE.md` §12,
-`ARCHITECTURE.md` §6) for the on-screen report and the payment-gated API
-response; only the on-screen report and the raw `GET /api/v1/reports/{id}`
-response read that column directly. The enriched content exists only
-transiently, for one PDF render, exactly like the per-feature photo crops
-in `image_crops.py`.
+**Client-directed change (2026-08-03):** when enrichment succeeds, the
+service also persists the enriched dict back onto
+`facial_analyses.analysis_content` so the on-screen report matches the
+detailed PDF. Prefetch after payment (pipeline complete) starts this work
+in the background so Download rarely waits on generation.
 """
 
 import json
@@ -81,12 +79,16 @@ def _build_prompt(
     )
     schema_lines = "\n".join(
         f'  "{area.lower()}": {{'
-        '"summary": "<1 sentence overview>", '
-        '"observations": "<evidence-first narrative, 1-2 sentences>", '
-        '"strengths": "<1 sentence on what already works well>", '
-        '"weaknesses": "<1 sentence on notable gaps, phrased descriptively, '
+        '"summary": "<1 clear overview sentence>", '
+        '"observations": "<evidence-first narrative, 4-6 sentences grounded '
+        "in the measurements and existing summary — cover proportion/shape, "
+        'symmetry, and how this feature relates to the overall face>", '
+        '"strengths": "<2-3 sentences on what already works well, specific '
+        'to this feature, not generic praise>", '
+        '"weaknesses": "<2-3 sentences on notable gaps, phrased descriptively, '
         'not judgmentally — omit this key entirely if none apply>", '
-        '"recommendations": ["<short, concrete suggestion>"] (at most 1 item), '
+        '"recommendations": ["<short, concrete suggestion>", '
+        '"<second suggestion>", "<optional third suggestion>"] (2-3 items), '
         '"confidence": "<a short qualitative phrase, e.g. \'Based on visible indicators\'>"'
         "}"
         for area in FEATURE_AREAS
@@ -96,8 +98,8 @@ def _build_prompt(
 already-generated but terse analysis for {len(FEATURE_AREAS)} facial feature \
 areas ({feature_area_keys}), along with the underlying measurements and the \
 user's questionnaire context. Expand each feature area's existing summary \
-into a richer write-up, staying grounded in that existing summary and the \
-measurements below — do not invent findings unsupported by them.
+into a richer, detailed write-up, staying grounded in that existing summary \
+and the measurements below — do not invent findings unsupported by them.
 
 Existing Summaries:
 {existing_summaries}
@@ -109,8 +111,9 @@ Personalization Context (from the user's questionnaire):
 {questionnaire_block}
 
 Tone rules: objective, evidence-first, non-judgmental, never diagnostic, \
-never shaming, balanced (always include genuine strengths). Be extremely \
-concise — follow the sentence/item limits below exactly, do not exceed them.
+never shaming, balanced (always include genuine strengths). Prefer helpful \
+detail over extreme brevity — follow the field lengths below, do not pad \
+with filler, and do not invent unsupported claims.
 
 Respond with ONLY a single JSON object, no surrounding prose or markdown \
 fences, with exactly these keys:
@@ -196,12 +199,13 @@ def enrich_analysis_content(
     questionnaire_responses: Mapping[str, Any],
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any] | None:
-    """Attempt to produce a richer version of `analysis_content` for the PDF.
+    """Attempt to produce a richer version of `analysis_content`.
 
     Never raises: on failure (both the initial attempt and its one retry),
     this logs and returns `None`, so the caller falls back to the
     original, unenriched content — never blocking report generation
-    (`REPORT_TEMPLATE.md` §12's graceful-degradation rule).
+    (`REPORT_TEMPLATE.md` §12's graceful-degradation rule). On success the
+    caller persists the result so the on-screen report matches the PDF.
 
     Args:
         client: The `SupportsGenerate` generator to use (the self-hosted

@@ -345,38 +345,43 @@ class TestUploadValidationEdgeCases:
         # as content — never a `500` or an unbounded memory grab.
         assert response.status_code in (201, 413, 422)
         if response.status_code == 201:
-            assert response.json()["data"]["validation_status"] in ("valid", "rejected")
+            assert response.json()["data"]["validation_status"] == "valid"
 
-    def test_an_image_below_the_minimum_dimension_is_persisted_as_rejected(
-        self, client: TestClient
+    def test_an_image_below_the_minimum_dimension_returns_422_without_persisting(
+        self, client: TestClient, db_session: Session
     ) -> None:
-        """Two-tier validation: a content failure still creates a row.
+        """Content / guideline failure: 422, no storage write, no DB row.
 
-        `validators.py`'s module docstring documents this split — a
-        too-small image is `201` with `validation_status='rejected'`, not a
-        `4xx`, because the file itself was a well-formed upload.
+        Client-directed (2026-08-04): previously returned `201 rejected`;
+        now rejects the upload entirely so Cloudflare R2 / local storage
+        never receives the bytes.
         """
+        from app.db.models.uploaded_image import UploadedImage
+
+        before = db_session.query(UploadedImage).count()
         tiny = _image_bytes(width=MIN_IMAGE_DIMENSION_PX - 1, height=MIN_IMAGE_DIMENSION_PX - 1)
 
         response = client.post(
             "/api/v1/images/upload", files={"file": ("tiny.png", tiny, "image/png")}
         )
 
-        assert response.status_code == 201
-        assert response.json()["data"]["validation_status"] == "rejected"
+        assert response.status_code == 422
+        assert response.json()["success"] is False
+        assert db_session.query(UploadedImage).count() == before
 
     def test_a_rejected_image_cannot_be_used_to_start_an_analysis(
         self, client: TestClient, db_session: Session
     ) -> None:
-        """The end-to-end consequence of the tier-2 rejection above.
+        """Invalid photos never get an `uploaded_images.id` to hand to analysis.
 
         `ARCHITECTURE.md` §10: an invalid image is stopped "before reaching
         computer vision".
         """
         tiny = _image_bytes(width=50, height=50)
-        image_id = client.post(
+        upload = client.post(
             "/api/v1/images/upload", files={"file": ("tiny.png", tiny, "image/png")}
-        ).json()["data"]["id"]
+        )
+        assert upload.status_code == 422
 
         user_id = uuid.UUID(
             # Reuse the client's own identity for the questionnaire row.
@@ -388,11 +393,12 @@ class TestUploadValidationEdgeCases:
         db_session.add(response_row)
         db_session.flush()
 
+        # Even with a forged UUID, analysis must refuse a nonexistent image.
         started = client.post(
             "/api/v1/analysis",
             json={
                 "questionnaire_response_id": str(response_row.id),
-                "uploaded_image_id": image_id,
+                "uploaded_image_id": "00000000-0000-0000-0000-000000000001",
             },
         )
 
@@ -404,13 +410,37 @@ class TestUploadValidationEdgeCases:
         assert response.status_code == 422
 
     def test_a_path_traversal_filename_does_not_escape_storage(
-        self, client: TestClient, settings: Settings
+        self, client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The client filename must never determine the storage path.
 
         `upload/storage.py` generates its own key; this asserts nothing
-        lands outside the configured root.
+        lands outside the configured root. Guidelines are stubbed so a
+        blank fixture image can reach the storage write path.
         """
+        from app.modules.upload.guideline_checks import GuidelineCheck, GuidelineEvaluation
+
+        def _pass() -> GuidelineEvaluation:
+            return GuidelineEvaluation(
+                checks=tuple(
+                    GuidelineCheck(id=item_id, passed=True, message=None)
+                    for item_id in (
+                        "facing",
+                        "lighting",
+                        "framing",
+                        "clear",
+                        "expression",
+                        "distance",
+                    )
+                ),
+                rejection_reason=None,
+            )
+
+        monkeypatch.setattr(
+            "app.modules.upload.service.evaluate_photo_guidelines",
+            lambda _bytes: _pass(),
+        )
+
         response = client.post(
             "/api/v1/images/upload",
             files={"file": ("../../../../evil.png", _image_bytes(), "image/png")},

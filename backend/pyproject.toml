@@ -18,6 +18,10 @@ dependencies = [
     "httpx==0.27.2",
     "stripe==15.3.1",
     "reportlab==4.2.5",
+    # Password hashing (TASK-5.4, DATABASE.md §5.1: "salted hash (bcrypt/argon2)").
+    "bcrypt==4.2.0",
+    # Pydantic `EmailStr` format validation (TASK-5.4 signup/signin schemas).
+    "email-validator==2.2.0",
 ]
 
 [project.optional-dependencies]

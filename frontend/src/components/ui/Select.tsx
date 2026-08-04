@@ -26,15 +26,19 @@ export function Select({
   const fieldId = id ?? generatedId;
 
   return (
-    <div className="ui-field">
+    <div className="flex flex-col gap-xs w-full">
       {label && (
-        <label className="ui-field__label" htmlFor={fieldId}>
+        <label className="text-sm font-medium text-ink" htmlFor={fieldId}>
           {label}
         </label>
       )}
       <select
         id={fieldId}
-        className={["ui-field__control", error ? "ui-field__control--error" : "", className ?? ""]
+        className={[
+          "border rounded-sm px-md py-sm text-md bg-canvas text-ink focus:outline focus:outline-2 focus:outline-bloom focus:outline-offset-1 disabled:bg-mist disabled:cursor-not-allowed",
+          error ? "border-danger" : "border-mist",
+          className ?? "",
+        ]
           .filter(Boolean)
           .join(" ")}
         aria-invalid={Boolean(error)}
@@ -53,7 +57,7 @@ export function Select({
         ))}
       </select>
       {error && (
-        <span className="ui-field__error" id={`${fieldId}-error`}>
+        <span className="text-sm text-danger" id={`${fieldId}-error`}>
           {error}
         </span>
       )}

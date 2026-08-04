@@ -185,6 +185,16 @@ class TestHeaderBranding:
 
         assert "Facial Analysis Report" in _page_text(pdf_bytes, 1)
 
+    def test_interior_footer_shows_generated_date_without_schema_version(self) -> None:
+        """Client-directed: footer is date-only — no `v1.0` under the date."""
+        pdf_bytes = generate_report_pdf(
+            "1a2b3c4d-0000-0000-0000-000000000000", _GENERATED_AT, "1.0", _full_content()
+        )
+
+        text = _page_text(pdf_bytes, 1)
+        assert "Generated July 27, 2026" in text
+        assert "v1.0" not in text
+
 
 class TestFeatureCropImages:
     def test_each_feature_page_embeds_its_crop_when_provided(self) -> None:

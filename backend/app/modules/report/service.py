@@ -100,6 +100,10 @@ class ReportService:
         """List the caller's own analyses for the dashboard (§8.11)."""
         return self._analysis_repository.list_by_user(user_id, page, page_size)
 
+    def count_unlocked_reports(self, user_id: uuid.UUID) -> int:
+        """Unlocked-report count for dashboard summary cards."""
+        return self._analysis_repository.count_unlocked_by_user(user_id)
+
     def get_report_detail(self, user_id: uuid.UUID, analysis_id: uuid.UUID) -> FacialAnalysis:
         """Fetch the caller's own analysis for `GET /api/v1/reports/{id}` (§8.12).
 
@@ -293,12 +297,20 @@ class ReportService:
     def _build_pdf_content(self, analysis: FacialAnalysis) -> dict[str, Any] | None:
         """Return the content to render in the PDF — enriched via the local
         Ollama runtime when configured, otherwise the original persisted
-        `analysis_content` unchanged (`enrichment.py`'s module docstring:
-        this never mutates or replaces what's persisted, only what this
-        one PDF renders).
+        `analysis_content` unchanged.
+
+        Client-directed (2026-08-03): when enrichment succeeds, the richer
+        content is also written back to `facial_analyses.analysis_content`
+        so the on-screen report matches the detailed PDF (previously
+        enrichment was PDF-only and transient). Failures still fall back
+        to the original content and never block PDF generation.
         """
         base_content = analysis.analysis_content
         if self._enrichment_client is None:
+            return base_content
+
+        # Already enriched (e.g. a prior prefetch) — skip a second LLM pass.
+        if _content_looks_enriched(base_content):
             return base_content
 
         questionnaire_response = self._questionnaire_repository.get_by_id(
@@ -313,7 +325,15 @@ class ReportService:
             measurements=analysis.measurements,
             questionnaire_responses=questionnaire_responses,
         )
-        return enriched if enriched is not None else base_content
+        if enriched is None:
+            return base_content
+
+        self._analysis_repository.replace_analysis_content(analysis, enriched)
+        logger.info(
+            "Report %s: enriched analysis_content persisted for on-screen + PDF.",
+            analysis.id,
+        )
+        return enriched
 
     def _build_feature_crops(self, analysis: FacialAnalysis) -> dict[str, bytes]:
         """Best-effort per-feature-area photo crops for `analysis` (`image_crops.py`).
@@ -345,3 +365,23 @@ class ReportService:
         if analysis is None or analysis.user_id != user_id:
             raise NotFoundError("No report was found with that id.")
         return analysis
+
+
+def _content_looks_enriched(content: dict[str, Any] | None) -> bool:
+    """True when most feature areas already carry richer optional fields.
+
+    Used to skip a redundant Ollama enrichment pass when a prior prefetch
+    (or an earlier download) already expanded and persisted the content.
+    """
+    if not content:
+        return False
+    enriched_count = 0
+    for key in REQUIRED_FEATURE_KEYS:
+        area = content.get(key)
+        if not isinstance(area, dict):
+            continue
+        if area.get("observations") or area.get("strengths") or area.get("recommendations"):
+            enriched_count += 1
+    # Require a clear majority so a single stray optional field doesn't
+    # short-circuit enrichment for the other ten areas.
+    return enriched_count >= (len(REQUIRED_FEATURE_KEYS) // 2 + 1)

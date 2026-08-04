@@ -157,8 +157,10 @@ def generate_report_pdf(
             page only — the running header identifies the product
             (`_BRAND_NAME`), not the report instance.
         generated_at: Timestamp shown on the cover/footer.
-        schema_version: `facial_analyses.schema_version`, shown in the
-            Appendix per `REPORT_TEMPLATE.md` §4/§14.
+        schema_version: `facial_analyses.schema_version` (kept for PDF
+            metadata / future appendix use — not printed in the running
+            footer; client-directed 2026-08-04: footer shows the
+            generated date only).
         analysis_content: The persisted, schema-validated analysis
             content. Anything other than a real mapping (e.g. `None`) is
             treated as empty rather than raising — the malformed-input
@@ -282,24 +284,19 @@ def _draw_interior_chrome(canvas_obj: Any, _doc: Any, context: dict[str, str]) -
     canvas_obj.setStrokeColor(_MIST)
     canvas_obj.line(_MARGIN, header_y - 0.18 * inch, PAGE_WIDTH - _MARGIN, header_y - 0.18 * inch)
 
-    footer_row1_y = 0.55 * inch
-    footer_row2_y = 0.4 * inch
+    footer_y = 0.5 * inch
     canvas_obj.setFont("Helvetica", 8)
     canvas_obj.setFillColor(_SLATE)
-    canvas_obj.drawString(_MARGIN, footer_row1_y, f"Generated {context['generated_at']}")
-    canvas_obj.setFont("Helvetica", 7)
-    canvas_obj.drawString(_MARGIN, footer_row2_y, f"v{context['version']}")
-    canvas_obj.drawCentredString(PAGE_WIDTH / 2, footer_row2_y, _CONFIDENTIALITY_NOTE)
+    canvas_obj.drawString(_MARGIN, footer_y, f"Generated {context['generated_at']}")
+    canvas_obj.drawCentredString(PAGE_WIDTH / 2, footer_y, _CONFIDENTIALITY_NOTE)
     canvas_obj.restoreState()
 
 
 def _draw_logo_mark(canvas_obj: Any, x: float, y: float, size: float) -> None:
-    """A simplified port of `frontend/src/components/layout/Logo.tsx`'s hand-
-    authored mark (viewfinder corner brackets around a simple face
-    silhouette) at header scale. Same motif, redrawn with reportlab's
-    vector primitives rather than importing the SVG — there's no SVG
-    rendering dependency anywhere else in this backend, and one 14pt mark
-    doesn't justify adding one.
+    """Port of `frontend/src/components/layout/Logo.tsx`: viewfinder corner
+    brackets (bloom) around a smiling face silhouette (ink) — same mark used
+    in the website header. Redrawn with reportlab primitives so the PDF
+    needs no SVG dependency.
     """
     scale = size / 32.0
 
@@ -338,10 +335,11 @@ def _draw_logo_mark(canvas_obj: Any, x: float, y: float, size: float) -> None:
     canvas_obj.circle(px(13.5), py(15), dot_r, stroke=0, fill=1)
     canvas_obj.circle(px(18.5), py(15), dot_r, stroke=0, fill=1)
 
+    # Smile matching Logo.tsx: `M13 20.5c1.4 1 4.6 1 6 0` (controls at y=21.5).
     canvas_obj.setLineWidth(max(0.4, 0.9 * scale))
     path = canvas_obj.beginPath()
     path.moveTo(px(13), py(20.5))
-    path.curveTo(px(14.4), py(19.7), px(17.6), py(19.7), px(19), py(20.5))
+    path.curveTo(px(14.4), py(21.5), px(17.6), py(21.5), px(19), py(20.5))
     canvas_obj.drawPath(path, stroke=1, fill=0)
     canvas_obj.restoreState()
 
@@ -398,8 +396,9 @@ def _logo_drawing(size: float) -> Drawing:
     drawing.add(Circle(sx(18.5), sy(15), dot_r, strokeColor=None, fillColor=_INK))
 
     smile = Path(strokeColor=_INK, strokeWidth=max(0.4, 0.9 * scale), fillColor=None)
+    # Smile matching Logo.tsx: `M13 20.5c1.4 1 4.6 1 6 0` (controls at y=21.5).
     smile.moveTo(sx(13), sy(20.5))
-    smile.curveTo(sx(14.4), sy(19.7), sx(17.6), sy(19.7), sx(19), sy(20.5))
+    smile.curveTo(sx(14.4), sy(21.5), sx(17.6), sy(21.5), sx(19), sy(20.5))
     drawing.add(smile)
 
     return drawing
@@ -435,7 +434,7 @@ class _NumberedCanvas(reportlab_canvas.Canvas):  # type: ignore[misc]
         self.setFont("Helvetica", 8)
         self.setFillColor(_SLATE)
         self.drawRightString(
-            PAGE_WIDTH - _MARGIN, 0.55 * inch, f"Page {self._pageNumber} of {total_pages}"
+            PAGE_WIDTH - _MARGIN, 0.5 * inch, f"Page {self._pageNumber} of {total_pages}"
         )
 
 

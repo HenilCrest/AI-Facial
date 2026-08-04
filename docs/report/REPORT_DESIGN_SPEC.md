@@ -243,7 +243,7 @@ Applies to every interior page **except** the cover and closing pages (which use
 | **Page number** | Footer, right or center | Format: current page and total (e.g., "Page X of Y") so the reader always knows how much remains — important given variable report length |
 | **User name** | Footer, left | First name or full name per privacy preference — ties every physical/printed page back to its owner |
 | **Generation date** | Footer, left, next to user name | Date only, not timestamp — a report is a point-in-time artifact |
-| **Version** | Footer, small, far right or center | The `schema_version` used to generate this report content (`API_SPEC.md` §8.12), so a re-downloaded report can be dated against later schema changes |
+| **Version** | *(omitted from running footer — client-directed 2026-08-04)* | Schema / template version remains in the Appendix footnote only; the footer shows the generated date alone so it stays clean. |
 | **Confidentiality notice** | Footer, smallest text, center | A short standing line indicating this is a personal, confidential document — same wording every page, never varied |
 | **Footer branding** | Footer, opposite the confidentiality notice | Minimal wordmark or none — the header logo is sufficient; avoid branding twice per page |
 

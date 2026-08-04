@@ -3,6 +3,13 @@
 Stores metadata and an opaque storage reference for the user's
 uploaded facial photo (ARCHITECTURE.md §4.4). The binary image itself
 lives in file storage, not the database — no raw bytes/EXIF here.
+
+`storage_reference` is nullable (client-directed, see migration
+`979cdba51603_make_storage_reference_nullable`): a rejected upload's file is no
+longer written to the storage backend at all — only the row (with
+`validation_status='rejected'` and `rejection_reason`) is persisted, for
+audit/UX purposes. `storage_reference` is still required for every
+`valid`/`pending` row.
 """
 
 import uuid
@@ -28,6 +35,14 @@ class UploadedImage(Base):
             "validation_status IN ('pending','valid','rejected')",
             name="ck_uploaded_images_validation_status_valid",
         ),
+        # Mirrors `report_files`' `ck_report_files_storage_reference_required`
+        # pattern: `storage_reference` may only be NULL for a rejected
+        # upload (no file is written to storage for those) — every
+        # `valid`/`pending` row must have one.
+        CheckConstraint(
+            "validation_status = 'rejected' OR storage_reference IS NOT NULL",
+            name="ck_uploaded_images_storage_reference_required_unless_rejected",
+        ),
         Index("ix_uploaded_images_user_id", "user_id"),
         Index("ix_uploaded_images_validation_status", "validation_status"),
     )
@@ -42,7 +57,7 @@ class UploadedImage(Base):
         ForeignKey("users.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    storage_reference: Mapped[str] = mapped_column(Text, nullable=False)
+    storage_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
     mime_type: Mapped[str] = mapped_column(Text, nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     validation_status: Mapped[str] = mapped_column(

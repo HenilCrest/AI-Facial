@@ -16,7 +16,10 @@ it("shows an unlocked badge and a 'View report' link when unlocked", () => {
   );
 
   expect(screen.getByText("Unlocked")).toBeInTheDocument();
-  const link = screen.getByRole("link", { name: "View report" });
+  expect(screen.getByText(/July 27, 2026/)).toBeInTheDocument();
+  // Time is locale-dependent; assert an AM/PM clock fragment is present.
+  expect(screen.getByText(/\d{1,2}:\d{2}\s?(AM|PM)/i)).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: /View report/i });
   expect(link).toHaveAttribute("href", "/reports/analysis-1");
 });
 
@@ -33,6 +36,6 @@ it("shows a locked badge and a 'Complete payment' link when locked", () => {
   );
 
   expect(screen.getByText("Locked")).toBeInTheDocument();
-  const link = screen.getByRole("link", { name: "Complete payment" });
+  const link = screen.getByRole("link", { name: /Complete payment/i });
   expect(link).toHaveAttribute("href", "/reports/analysis-2");
 });

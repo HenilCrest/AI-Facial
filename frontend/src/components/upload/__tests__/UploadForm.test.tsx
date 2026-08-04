@@ -41,7 +41,7 @@ async function selectFile(file: File): Promise<void> {
 
 async function submitPending(): Promise<void> {
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Submit" }));
+  await user.click(await screen.findByRole("button", { name: "Submit photo" }));
 }
 
 /** Select a file and confirm it, landing the form in the "uploading" flow. */
@@ -58,7 +58,8 @@ beforeEach(() => {
 it("shows guidance before any file is selected", () => {
   render(<UploadForm />);
 
-  expect(screen.getByText(/good, even lighting/i)).toBeInTheDocument();
+  expect(screen.getByText(/even, soft lighting/i)).toBeInTheDocument();
+  expect(screen.getByText(/drop your front-facing photo here/i)).toBeInTheDocument();
 });
 
 it("previews the selected file and waits for confirmation before uploading", async () => {
@@ -70,7 +71,7 @@ it("previews the selected file and waits for confirmation before uploading", asy
     "src",
     "blob:mock-preview-url",
   );
-  expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Submit photo" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Retake" })).toBeInTheDocument();
   expect(mockedService.uploadImage).not.toHaveBeenCalled();
 });
@@ -94,6 +95,14 @@ it("uploads the confirmed file and shows the resolved valid status", async () =>
     mime_type: "image/jpeg",
     file_size_bytes: 1024,
     created_at: "2026-07-28T00:00:00Z",
+    guideline_checks: [
+      { id: "facing", passed: true },
+      { id: "lighting", passed: true },
+      { id: "framing", passed: true },
+      { id: "clear", passed: true },
+      { id: "expression", passed: true },
+      { id: "distance", passed: true },
+    ],
   });
   mockedService.getImageStatus.mockResolvedValue({
     id: "image-1",
@@ -105,8 +114,10 @@ it("uploads the confirmed file and shows the resolved valid status", async () =>
   await selectAndSubmit(makeFile());
 
   await waitFor(() => expect(mockedService.uploadImage).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Photo looks good."));
-  expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(/photo looks good/i),
+  );
+  expect(screen.getByRole("button", { name: "Continue to analysis" })).toBeInTheDocument();
 });
 
 it("navigates to the analysis step, carrying the image id, on Continue", async () => {
@@ -126,9 +137,9 @@ it("navigates to the analysis step, carrying the image id, on Continue", async (
 
   render(<UploadForm />);
   await selectAndSubmit(makeFile());
-  await waitFor(() => screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => screen.getByRole("button", { name: "Continue to analysis" }));
 
-  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Continue to analysis" }));
 
   expect(push).toHaveBeenCalledWith("/analysis?imageId=image-42");
 });
@@ -151,26 +162,24 @@ it("also carries the questionnaire response id through, when present in the URL"
 
   render(<UploadForm />);
   await selectAndSubmit(makeFile());
-  await waitFor(() => screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => screen.getByRole("button", { name: "Continue to analysis" }));
 
-  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Continue to analysis" }));
 
   expect(push).toHaveBeenCalledWith("/analysis?imageId=image-42&responseId=resp-9");
 });
 
 it("shows the specific rejection reason and offers to try another photo", async () => {
-  mockedService.uploadImage.mockResolvedValue({
-    id: "image-2",
-    validation_status: "rejected",
-    mime_type: "image/jpeg",
-    file_size_bytes: 512,
-    created_at: "2026-07-28T00:00:00Z",
-  });
-  mockedService.getImageStatus.mockResolvedValue({
-    id: "image-2",
-    validation_status: "rejected",
-    rejection_reason: "Image is too small to analyze.",
-  });
+  mockedService.uploadImage.mockRejectedValue(
+    new ApiError("Image is too small to analyze.", 422, [
+      { field: "facing", code: "guideline_failed", message: "Image is too small to analyze." },
+      { field: "lighting", code: "guideline_failed", message: "Image is too small to analyze." },
+      { field: "framing", code: "guideline_failed", message: "Image is too small to analyze." },
+      { field: "clear", code: "guideline_failed", message: "Image is too small to analyze." },
+      { field: "expression", code: "guideline_failed", message: "Image is too small to analyze." },
+      { field: "distance", code: "guideline_failed", message: "Image is too small to analyze." },
+    ]),
+  );
 
   render(<UploadForm />);
   await selectAndSubmit(makeFile());
@@ -264,7 +273,17 @@ describe("camera capture", () => {
   async function captureFrame(): Promise<void> {
     getUserMedia.mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] });
 
-    const context = { drawImage: jest.fn() };
+    const context = {
+      drawImage: jest.fn(),
+      fillRect: jest.fn(),
+      beginPath: jest.fn(),
+      ellipse: jest.fn(),
+      closePath: jest.fn(),
+      clip: jest.fn(),
+      save: jest.fn(),
+      restore: jest.fn(),
+      fillStyle: "",
+    };
     jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
     jest
       .spyOn(HTMLCanvasElement.prototype, "toBlob")
@@ -286,7 +305,7 @@ describe("camera capture", () => {
     await captureFrame();
 
     expect(screen.getByAltText("Your selected photo")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit photo" })).toBeInTheDocument();
     expect(stopTrack).toHaveBeenCalled();
     expect(mockedService.uploadImage).not.toHaveBeenCalled();
   });
@@ -310,6 +329,8 @@ describe("camera capture", () => {
 
     await waitFor(() => expect(mockedService.uploadImage).toHaveBeenCalledTimes(1));
     expect(mockedService.uploadImage.mock.calls[0][0]).toBeInstanceOf(File);
-    expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Continue to analysis" }),
+    ).toBeInTheDocument();
   });
 });

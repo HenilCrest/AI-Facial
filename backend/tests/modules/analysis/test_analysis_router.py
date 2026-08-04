@@ -216,7 +216,9 @@ class TestCreateAnalysis:
 
         assert response.status_code == 409
 
-    def test_malformed_body_returns_422(self, client: TestClient) -> None:
+    def test_malformed_body_returns_422(self, client: TestClient, db_session: Session) -> None:
+        _authenticate_as_new_user(client, db_session)
+
         response = client.post("/api/v1/analysis", json={"questionnaire_response_id": "not-a-uuid"})
 
         assert response.status_code == 422
@@ -315,7 +317,9 @@ class TestGetAnalysisStatus:
 
         assert response.status_code == 403
 
-    def test_missing_id_gets_404(self, client: TestClient) -> None:
+    def test_missing_id_gets_404(self, client: TestClient, db_session: Session) -> None:
+        _authenticate_as_new_user(client, db_session)
+
         response = client.get(f"/api/v1/analysis/{uuid.uuid4()}")
 
         assert response.status_code == 404

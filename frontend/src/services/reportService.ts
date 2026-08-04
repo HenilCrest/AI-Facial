@@ -57,6 +57,9 @@ export interface ReportListResponse {
   page: number;
   page_size: number;
   total: number;
+  /** Additive dashboard summary fields (optional for older responses). */
+  unlocked_count?: number;
+  locked_count?: number;
 }
 
 export type DownloadResult = { status: "ready"; blob: Blob } | { status: "pending" };

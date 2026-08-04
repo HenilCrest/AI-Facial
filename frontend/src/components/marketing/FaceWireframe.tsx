@@ -128,7 +128,7 @@ function landmarkById(id: string): Landmark {
 
 export function FaceWireframe() {
   return (
-    <div className="face-viz">
+    <div className="face-viz w-full max-w-[340px] relative">
       <svg
         className="face-viz__svg"
         viewBox="0 0 320 400"

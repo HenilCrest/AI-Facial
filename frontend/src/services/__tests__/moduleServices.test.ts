@@ -14,6 +14,7 @@ import { paymentService } from "../paymentService";
 import { questionnaireService } from "../questionnaireService";
 import { FEATURE_AREAS, reportService } from "../reportService";
 import { uploadService } from "../uploadService";
+import { userService } from "../userService";
 
 jest.mock("../apiClient", () => {
   const actual = jest.requireActual("../apiClient");
@@ -307,5 +308,45 @@ describe("reportService (API_SPEC.md §8.11-8.15)", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect(error.message).toBe("The server returned an unreadable response.");
     });
+  });
+});
+
+describe("userService (API_SPEC.md §8.0.1-8.0.4)", () => {
+  it("POSTs signup with email/password", async () => {
+    apiClient.post.mockResolvedValue({ id: "u1", email: "jane@example.com" });
+
+    await userService.signup({ email: "jane@example.com", password: "correct-horse-battery" });
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/auth/signup", {
+      email: "jane@example.com",
+      password: "correct-horse-battery",
+    });
+  });
+
+  it("POSTs signin with email/password", async () => {
+    apiClient.post.mockResolvedValue({ id: "u1", email: "jane@example.com" });
+
+    await userService.signin({ email: "jane@example.com", password: "correct-horse-battery" });
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/auth/signin", {
+      email: "jane@example.com",
+      password: "correct-horse-battery",
+    });
+  });
+
+  it("POSTs signout with no body", async () => {
+    apiClient.post.mockResolvedValue(null);
+
+    await userService.signout();
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/auth/signout");
+  });
+
+  it("GETs the current user", async () => {
+    apiClient.get.mockResolvedValue({ id: "u1", email: "jane@example.com" });
+
+    await userService.getCurrentUser();
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/auth/me");
   });
 });

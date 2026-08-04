@@ -5,7 +5,7 @@ Captures and validates the branching onboarding questionnaire. See ARCHITECTURE.
 ## Endpoints (`API_SPEC.md` §8.1-8.3)
 
 - `GET /api/v1/questionnaire` — serves the versioned definition from `config.py`. No auth required (static, non-user-specific).
-- `POST /api/v1/questionnaire/responses` — guest-compatible; `get_current_user` bootstraps an anonymous identity if none exists. Always inserts a new row (`DATABASE.md` §5.2 — a user may retry with more than one response set).
+- `POST /api/v1/questionnaire/responses` — requires authentication (TASK-5.3; `get_current_user` rejects a missing/invalid session with `401`, no anonymous-bootstrap fallback). Always inserts a new row (`DATABASE.md` §5.2 — a user may retry with more than one response set).
 - `GET /api/v1/questionnaire/responses/{id}` — ownership-scoped; `403` if the caller isn't the owner, `404` if the id doesn't exist.
 
 ## Definition/branching (`config.py`)

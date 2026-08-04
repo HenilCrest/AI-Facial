@@ -37,8 +37,8 @@ export function CheckoutButton({ facialAnalysisId }: CheckoutButtonProps) {
   }
 
   return (
-    <div className="checkout-button">
-      <Button onClick={handleClick} disabled={isRedirecting}>
+    <div className="max-lg:block max-lg:w-full">
+      <Button className="max-lg:w-full" onClick={handleClick} disabled={isRedirecting}>
         {isRedirecting ? "Redirecting to checkout..." : "Unlock your full report"}
       </Button>
       {error && <ErrorMessage message={error} onRetry={handleClick} />}

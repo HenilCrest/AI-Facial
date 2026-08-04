@@ -4,6 +4,8 @@
 export interface ApiErrorDetail {
   field?: string;
   code?: string;
+  /** Optional human detail (e.g. per-guideline failure text on photo reject). */
+  message?: string;
 }
 
 /** The standard success envelope every endpoint returns on success. */

@@ -139,14 +139,15 @@ erDiagram
 ### 5.1 `users`
 
 #### Purpose
-Anchors identity/ownership for all downstream records, so that questionnaire responses, images, analyses, and reports can be scoped to "belongs to this user" — required by `ARCHITECTURE.md` §9 ("every report, analysis, or PDF fetch must verify ownership against the authenticated session/user"). This table intentionally does **not** encode a specific authentication mechanism, since that is unresolved (see §13, Open Question 1).
+Anchors identity/ownership for all downstream records, so that questionnaire responses, images, analyses, and reports can be scoped to "belongs to this user" — required by `ARCHITECTURE.md` §9 ("every report, analysis, or PDF fetch must verify ownership against the authenticated session/user"). **✅ Resolved (supersedes the note below and §13, Open Question 1):** per `BRD.md` §9/§11, this table now anchors a real, account-based identity — a user signs up with an email and password before any downstream record can be created — not a guest/anonymous session.
 
 #### Columns
 
 | Column | Type | Nullable | Default | Constraints |
 |---|---|---|---|---|
 | `id` | UUID | No | `gen_random_uuid()` | Primary Key |
-| `email` | TEXT | Yes | — | Unique when present |
+| `email` | TEXT | No | — | Unique |
+| `password_hash` | TEXT | No | — | Salted hash (bcrypt/argon2) — never a plaintext or reversibly-encrypted password |
 | `created_at` | TIMESTAMPTZ | No | `now()` | — |
 | `last_seen_at` | TIMESTAMPTZ | Yes | — | — |
 
@@ -157,7 +158,7 @@ Anchors identity/ownership for all downstream records, so that questionnaire res
 None
 
 #### Unique Constraints
-`email` (nullable-unique — allows guest/anonymous rows where email is not yet known)
+`email` (now required and unique — every row corresponds to a real registered account, not an optionally-anonymous one)
 
 #### Check Constraints
 None at this stage
@@ -169,7 +170,7 @@ None at this stage
 - One-to-many → `questionnaire_responses`, `uploaded_images`, `facial_analyses`
 
 #### Notes
-🔴 Deliberately minimal. Whatever authentication approach is confirmed (password, magic link, anonymous-session-upgrade) will likely require additional columns (e.g., a credential/session-token table or additive columns here). This table is designed so that decision can be layered on without altering existing rows or relationships.
+🔴 **Migration note:** the current implementation (`backend/app/db/models/user.py`) still has `email` nullable and no `password_hash` column at all, matching the now-superseded anonymous-session design. Moving to this shape is a breaking schema change for any existing anonymous rows — see `TASKS.md` Phase 5 for the migration task. No additional credential/session-token table is needed for Phase 1; the session mechanism remains a signed cookie (`ARCHITECTURE.md` §4.2a, §9), only the identity it authenticates is no longer anonymous.
 
 ---
 
@@ -223,7 +224,7 @@ Stores metadata and a storage reference for the user's uploaded facial photo (`A
 |---|---|---|---|---|
 | `id` | UUID | No | `gen_random_uuid()` | Primary Key |
 | `user_id` | UUID | No | — | Foreign Key → `users.id` |
-| `storage_reference` | TEXT | No | — | Not empty |
+| `storage_reference` | TEXT | Yes | — | Not empty when set; required unless `validation_status = 'rejected'` (check) |
 | `mime_type` | TEXT | No | — | — |
 | `file_size_bytes` | INTEGER | No | — | > 0 (check) |
 | `validation_status` | TEXT (enum) | No | `'pending'` | One of: `pending`, `valid`, `rejected` |
@@ -242,6 +243,7 @@ None
 #### Check Constraints
 - `file_size_bytes > 0`
 - `validation_status IN ('pending','valid','rejected')`
+- `validation_status = 'rejected' OR storage_reference IS NOT NULL` (migration `979cdba51603`)
 
 #### Indexes
 - Index on `user_id`
@@ -253,6 +255,14 @@ None
 
 #### Notes
 🔴 `storage_reference` is deliberately abstract (a key/path/URL, not a specific format) because whether storage is Replit-native or an external object store is unresolved (`ARCHITECTURE.md` §15, item 3). No EXIF/GPS or raw binary data is stored in the database — that stripping happens at the application layer per `ARCHITECTURE.md` §9.
+
+**Client-directed change (2026-08-04):** Failed photo validation does **not**
+write an object to storage and does **not** create an `uploaded_images` row.
+The API returns `422` with the rejection message and per-guideline outcomes
+in `errors` so the UI can still render the checklist. Only photos that
+pass every check are stored (R2 / local) and persisted as `valid`. The
+nullable `storage_reference` column remains for any older rejected rows
+created before this change.
 
 ---
 
@@ -488,7 +498,8 @@ No indexes are proposed on JSONB content (`measurements`, `analysis_content`, `r
 - **Facial images are sensitive biometric-adjacent data.** The database never stores raw image bytes — only a `storage_reference` to the file storage layer. This limits the blast radius of a database-level compromise, though it does not eliminate biometric sensitivity, which still requires legal/consent handling at the application/policy level (unresolved — see `ARCHITECTURE.md` §15, item 2).
 - **Analysis content (`facial_analyses.analysis_content`)** is arguably the most sensitive payload in the system — it's a synthesized, personal characterization of someone's face. It should be treated with the same access discipline as the image itself: readable only by its owning user (and, in Phase 2, an authorized admin), never exposed via a guessable identifier (hence UUID primary keys, not sequential integers — see §12).
 - **Payment data.** No card numbers, bank details, or other PCI-scope data are stored anywhere in this schema — only Stripe's own opaque identifiers (`provider_checkout_session_id`, `provider_payment_intent_id`) and non-sensitive metadata (amount, currency, status). PCI compliance scope stays entirely with Stripe, by design.
-- **PII.** `users.email` is the only PII field in the schema, and it's nullable specifically to support a guest/anonymous-session flow if that's the eventual auth direction. No other table stores name, address, or other identifying information.
+- **PII.** `users.email` is the only PII field in the schema. **✅ Resolved (supersedes the guest/anonymous framing below):** per `BRD.md` §9/§11, `email` is now required and unique, not nullable — every account is real, not a guest/anonymous session. No other table stores name, address, or other identifying information.
+- **Password storage.** `users.password_hash` is a salted hash (bcrypt/argon2) only — never a plaintext or reversibly-encrypted password. It must never appear in logs, error responses, or client-visible API payloads.
 - **Encryption at rest** should be enabled at the PostgreSQL/hosting layer (whether Replit-managed or an external managed instance — unresolved, see §13). This is a hosting-configuration concern, not a schema concern, but is called out here because the data sensitivity above makes it a firm recommendation rather than a nice-to-have.
 - **Access control** is enforced at the application layer (every query scoped by authenticated `user_id`), but the schema supports this cleanly: every user-owned table carries a direct `user_id` (or, for `payments`/`report_files`, a traceable path back to one via `facial_analysis_id`), so ownership checks never require ambiguous joins.
 - **Data retention.** No retention or deletion policy has been confirmed by the client (`ARCHITECTURE.md` §15, item 2). This schema does not implement soft-delete columns or TTL logic preemptively, since inventing a retention behavior without client confirmation risks either over-retaining sensitive biometric data or deleting something the client expected kept. This is listed again as an open question in §13.
@@ -530,7 +541,7 @@ In every case above, the existing six tables remain untouched. This is the direc
 
 The following are genuine, unresolved database-design questions surfaced while designing this schema against the source documents. None have been answered by assumption above; the schema is structured to absorb whichever answer emerges without requiring a redesign.
 
-1. **Authentication strategy** — affects what columns `users` ultimately needs (password hash? magic-link token table? anonymous-session-upgrade fields?). Currently modeled as a minimal identity anchor only.
+1. ~~**Authentication strategy** — affects what columns `users` ultimately needs (password hash? magic-link token table? anonymous-session-upgrade fields?). Currently modeled as a minimal identity anchor only.~~ **Resolved:** account-based, password-hash authentication (§5.1) — see `ARCHITECTURE.md` §4.2a/§9 and `BRD.md` §9/§11. No additional credential table is needed; `password_hash` on `users` is sufficient for Phase 1.
 2. **Image and analysis retention/deletion policy** — no consent or retention timeline has been confirmed for facial photos or derived analysis content, despite their sensitivity. No soft-delete or TTL mechanism has been added pending this.
 3. **File storage backend** — Replit-native vs. an external object store determines whether `storage_reference` is a simple key or a full signed URL, and whether a URL-signing step is needed at read time.
 4. **Report/schema versioning policy** — `schema_version` is captured, but there's no confirmed policy for how (or whether) older-schema reports get migrated forward vs. rendered as-is indefinitely.
@@ -540,7 +551,7 @@ The following are genuine, unresolved database-design questions surfaced while d
 8. **Audit logging requirements** — no confirmed need yet for tracking access or changes beyond what's needed for Phase 2 admin edits (currently addressed only as a Phase 2 evolution proposal in §11).
 9. **Soft delete vs. hard delete** — no policy confirmed; this schema currently assumes neither and defers the decision.
 10. **PostgreSQL hosting** — Replit-managed vs. external managed instance is unresolved (`ARCHITECTURE.md` §15, item 9), which affects encryption-at-rest and backup assumptions noted in §10.
-11. **Guest vs. authenticated-only flow** — affects whether `users.email` is ever required or can remain permanently null for a given account.
+11. ~~**Guest vs. authenticated-only flow** — affects whether `users.email` is ever required or can remain permanently null for a given account.~~ **Resolved:** authenticated-only. There is no guest/anonymous flow; `users.email` is required and unique (§5.1).
 12. **Multi-currency/multi-region payment requirements** — `payments.currency` is modeled generically, but no confirmed list of supported markets/currencies exists yet (`REQUIREMENT_ENGINEERING.md` §13).
 
 ---

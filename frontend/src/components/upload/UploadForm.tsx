@@ -12,14 +12,13 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { useToast } from "@/components/ui/ToastProvider";
 import { usePolling } from "@/hooks/usePolling";
 import { ApiError } from "@/services/apiClient";
 import { uploadService } from "@/services/uploadService";
-import type { UploadedImageStatus } from "@/services/uploadService";
+import type { GuidelineCheck, UploadedImageStatus } from "@/services/uploadService";
 import { ValidationChecklist } from "./ValidationChecklist";
 
 const POLL_INTERVAL_MS = 1500;
@@ -49,6 +48,11 @@ export function UploadForm() {
   const [imageId, setImageId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [guidelineChecks, setGuidelineChecks] = useState<GuidelineCheck[] | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [createValidationStatus, setCreateValidationStatus] = useState<
+    "pending" | "valid" | "rejected" | null
+  >(null);
   const { showSuccess, showError } = useToast();
 
   const polling = usePolling<UploadedImageStatus>(
@@ -116,18 +120,57 @@ export function UploadForm() {
     setPendingFile(file);
     setUploadError(null);
     setImageId(null);
+    setGuidelineChecks(null);
+    setRejectionReason(null);
+    setCreateValidationStatus(null);
   }
 
   async function handleSubmit(): Promise<void> {
     if (!pendingFile) return;
     setUploadError(null);
     setImageId(null);
+    setGuidelineChecks(null);
+    setRejectionReason(null);
+    setCreateValidationStatus(null);
     setIsUploading(true);
     try {
       const created = await uploadService.uploadImage(pendingFile);
       setImageId(created.id);
-      showSuccess("Photo uploaded — checking it now.");
+      setGuidelineChecks(created.guideline_checks ?? null);
+      setRejectionReason(created.rejection_reason ?? null);
+      setCreateValidationStatus(created.validation_status);
+      const checksFailed = (created.guideline_checks ?? []).some((check) => !check.passed);
+      // Success toast only when the photo is truly accepted — never when a
+      // checklist item failed (avoids green "passed" above a red rejection).
+      if (created.validation_status === "valid" && !checksFailed) {
+        showSuccess("Photo looks good — guidelines passed.");
+      } else if (created.validation_status === "rejected" || checksFailed) {
+        showError(created.rejection_reason ?? "This photo could not be used.");
+      } else {
+        showSuccess("Photo uploaded — checking it now.");
+      }
     } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.status === 422 &&
+        cause.errors.some((error) => error.code?.startsWith("guideline_"))
+      ) {
+        // Client-directed: failed guidelines never create a DB/R2 object —
+        // the 422 carries the checklist outcomes instead of an image id.
+        const checks: GuidelineCheck[] = cause.errors
+          .filter((error) => typeof error.field === "string")
+          .map((error) => ({
+            id: error.field as string,
+            passed: error.code === "guideline_passed",
+            message: error.message || null,
+          }));
+        setGuidelineChecks(checks);
+        setRejectionReason(cause.message);
+        setCreateValidationStatus("rejected");
+        setImageId(null);
+        showError(cause.message);
+        return;
+      }
       const message =
         cause instanceof ApiError
           ? cause.message
@@ -182,6 +225,9 @@ export function UploadForm() {
     setPreviewUrl(null);
     setPendingFile(null);
     setUploadError(null);
+    setGuidelineChecks(null);
+    setRejectionReason(null);
+    setCreateValidationStatus(null);
     if (mode === "camera") {
       void startCamera();
     }
@@ -190,6 +236,9 @@ export function UploadForm() {
   function handlePickAnother(): void {
     setImageId(null);
     setUploadError(null);
+    setGuidelineChecks(null);
+    setRejectionReason(null);
+    setCreateValidationStatus(null);
     handleRetake();
   }
 
@@ -200,17 +249,39 @@ export function UploadForm() {
     router.push(`/analysis?${params.toString()}`);
   }
 
-  const validationStatus = polling.data?.validation_status ?? (imageId ? "pending" : undefined);
+  // Prefer the create response's terminal status immediately so the checklist
+  // doesn't flash "checking" / wrong toast state while polling catches up.
+  const validationStatus =
+    polling.data?.validation_status ??
+    createValidationStatus ??
+    (imageId ? "pending" : undefined);
   const isAwaitingConfirmation = pendingFile !== null && imageId === null && !isUploading;
   const showCaptureSurface = pendingFile === null && imageId === null && !isUploading;
 
+  const checklistStatus = isUploading
+    ? "checking"
+    : createValidationStatus === "rejected"
+      ? "rejected"
+      : imageId && !uploadError && !polling.error
+        ? validationStatus === "valid" || validationStatus === "rejected"
+          ? validationStatus
+          : "checking"
+        : "guidance";
+
+  const resolvedRejectionReason = rejectionReason ?? polling.data?.rejection_reason ?? null;
+  const resolvedChecks = guidelineChecks ?? polling.data?.guideline_checks ?? null;
+
   return (
-    <Card className="upload-form">
-      <div className="upload-form__media">
+    <div className="flex flex-col gap-xl w-full p-lg lg:p-xl max-[480px]:p-sm rounded-lg border border-[color-mix(in_srgb,var(--color-mist)_80%,var(--color-slate))] shadow-sm bg-[linear-gradient(165deg,color-mix(in_srgb,var(--color-mist)_55%,white)_0%,var(--color-canvas)_42%),var(--color-canvas)] lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(280px,0.95fr)] lg:items-start lg:gap-2xl">
+      <div className="flex flex-col gap-md min-w-0">
         {showCaptureSurface && (
-          <div className="upload-form__mode-toggle" aria-label="Photo source">
+          <div
+            className="inline-flex self-start gap-xs p-xs rounded-full bg-[color-mix(in_srgb,var(--color-mist)_70%,white)] border border-[color-mix(in_srgb,var(--color-mist)_90%,var(--color-slate))] max-[480px]:w-full"
+            aria-label="Photo source"
+          >
             <button
               type="button"
+              className="border-0 bg-transparent px-md py-xs rounded-full text-sm font-medium text-slate cursor-pointer transition aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:shadow-sm max-[480px]:flex-1 max-[480px]:text-center"
               aria-pressed={mode === "upload"}
               onClick={() => handleModeChange("upload")}
             >
@@ -218,6 +289,7 @@ export function UploadForm() {
             </button>
             <button
               type="button"
+              className="border-0 bg-transparent px-md py-xs rounded-full text-sm font-medium text-slate cursor-pointer transition aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:shadow-sm max-[480px]:flex-1 max-[480px]:text-center"
               aria-pressed={mode === "camera"}
               onClick={() => handleModeChange("camera")}
             >
@@ -228,7 +300,7 @@ export function UploadForm() {
 
         {showCaptureSurface && mode === "upload" && (
           <div
-            className="upload-form__dropzone"
+            className="relative flex flex-col items-center justify-center text-center gap-lg min-h-[360px] max-[480px]:min-h-[260px] py-xl px-lg border border-dashed border-[color-mix(in_srgb,var(--color-slate)_45%,var(--color-mist))] rounded-md text-slate cursor-pointer overflow-hidden bg-[radial-gradient(ellipse_48%_58%_at_50%_38%,rgba(193,104,63,0.07),transparent_70%),linear-gradient(180deg,#f3f6f7_0%,var(--color-canvas)_100%)] transition hover:border-bloom hover:text-ink hover:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-bloom)_18%,transparent)] focus-visible:border-bloom focus-visible:text-ink focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-bloom)_18%,transparent)]"
             onDragOver={(event) => event.preventDefault()}
             onDrop={handleDrop}
             onClick={() => inputRef.current?.click()}
@@ -246,18 +318,48 @@ export function UploadForm() {
               aria-label="Select a photo to upload"
               hidden
             />
-            <p>Drag and drop your photo here, or click to select a file.</p>
+            <div
+              className="relative shrink-0 grid place-items-center pointer-events-none"
+              aria-hidden="true"
+            >
+              <span className="block w-[min(42vw,180px)] max-[480px]:w-[min(48vw,150px)] aspect-[3/4] border-[1.5px] border-[color-mix(in_srgb,var(--color-bloom)_70%,white)] rounded-[50%/42%] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35),0_0_0_1px_rgba(11,15,16,0.04)]" />
+            </div>
+            <div className="relative z-[1] flex flex-col gap-xs items-center max-w-[28rem]">
+              <p className="m-0 text-md font-semibold text-ink">
+                Drop your front-facing photo here
+              </p>
+              <p className="m-0 text-sm text-slate">
+                Or click to browse · JPEG, PNG, or WebP · max 10&nbsp;MB
+              </p>
+            </div>
           </div>
         )}
 
         {showCaptureSurface && mode === "camera" && (
           <>
-            <div className="upload-form__camera">
-              <video ref={videoRef} autoPlay playsInline muted />
+            <div className="relative min-h-[360px] max-[480px]:min-h-[260px] rounded-md overflow-hidden bg-void">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="block w-full h-full min-h-[360px] max-[480px]:min-h-[260px] object-cover scale-x-[-1]"
+              />
+              {isCameraActive && (
+                <div
+                  className="absolute inset-0 grid place-items-center pointer-events-none bg-[radial-gradient(ellipse_42%_52%_at_50%_46%,transparent_58%,rgba(11,15,16,0.42)_59%)]"
+                  aria-hidden="true"
+                >
+                  <span className="block w-[min(46%,220px)] aspect-[3/4] border-[1.5px] border-[rgba(250,250,250,0.78)] rounded-[50%/42%] shadow-[0_0_0_1px_rgba(11,15,16,0.2)]" />
+                  <span className="absolute bottom-[14%] left-1/2 -translate-x-1/2 font-mono text-[0.7rem] tracking-[0.12em] uppercase text-[rgba(250,250,250,0.82)]">
+                    Align your face
+                  </span>
+                </div>
+              )}
             </div>
             {cameraError && <ErrorMessage message={cameraError} onRetry={startCamera} />}
             {isCameraActive && (
-              <div className="upload-form__camera-actions">
+              <div className="flex justify-center gap-md max-[480px]:[&>*]:w-full">
                 <Button onClick={handleCapture}>Capture</Button>
               </div>
             )}
@@ -267,52 +369,60 @@ export function UploadForm() {
         <canvas ref={canvasRef} hidden />
 
         {previewUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- object URL, not a static/remote asset
-          <img src={previewUrl} alt="Your selected photo" className="upload-form__preview-image" />
+          <div className="flex flex-col gap-sm">
+            {/* eslint-disable-next-line @next/next/no-img-element -- object URL, not a static/remote asset */}
+            <img
+              src={previewUrl}
+              alt="Your selected photo"
+              className="block w-full min-h-[320px] max-h-[520px] max-[480px]:min-h-[260px] object-cover rounded-md bg-mist border border-[color-mix(in_srgb,var(--color-mist)_70%,var(--color-slate))]"
+            />
+            {isAwaitingConfirmation && (
+              <p className="m-0 text-sm text-slate">
+                Check the guidelines, then submit when you’re ready.
+              </p>
+            )}
+          </div>
         )}
 
         {isAwaitingConfirmation && (
-          <div className="upload-form__preview-actions">
+          <div className="flex gap-md max-lg:flex-wrap [&>*]:flex-1 max-lg:[&>*]:basis-[140px]">
             <Button variant="secondary" onClick={handleRetake}>
               Retake
             </Button>
-            <Button onClick={() => void handleSubmit()}>Submit</Button>
+            <Button onClick={() => void handleSubmit()}>Submit photo</Button>
           </div>
         )}
 
         {isUploading && <LoadingSpinner message="Uploading..." />}
+
+        {validationStatus === "rejected" && (
+          <Button variant="secondary" className="max-[480px]:w-full" onClick={handlePickAnother}>
+            Try another photo
+          </Button>
+        )}
+
+        {validationStatus === "valid" && (
+          <Button className="max-[480px]:w-full" onClick={handleContinue}>
+            Continue to analysis
+          </Button>
+        )}
       </div>
 
-      <div className="upload-form__panel">
+      <div className="flex flex-col gap-md min-w-0">
         {uploadError && <ErrorMessage message={uploadError} onRetry={handleRetake} />}
 
         {polling.error && (
           <ErrorMessage message={polling.error.message} onRetry={handlePickAnother} />
         )}
 
-        {showCaptureSurface && !uploadError && <ValidationChecklist status="guidance" />}
-
-        {isAwaitingConfirmation && !uploadError && <ValidationChecklist status="guidance" />}
-
-        {imageId && !uploadError && !polling.error && (
+        {!uploadError && !polling.error && (
           <ValidationChecklist
-            status={
-              validationStatus === "valid" || validationStatus === "rejected"
-                ? validationStatus
-                : "checking"
-            }
-            rejectionReason={polling.data?.rejection_reason}
+            status={checklistStatus}
+            rejectionReason={resolvedRejectionReason}
+            checks={resolvedChecks}
           />
         )}
-
-        {validationStatus === "rejected" && (
-          <Button variant="secondary" onClick={handlePickAnother}>
-            Try another photo
-          </Button>
-        )}
-
-        {validationStatus === "valid" && <Button onClick={handleContinue}>Continue</Button>}
       </div>
-    </Card>
+    </div>
   );
 }

@@ -6,5 +6,5 @@ export interface PageContainerProps {
 }
 
 export function PageContainer({ children }: PageContainerProps) {
-  return <main>{children}</main>;
+  return <main className="flex-1 flex flex-col w-full max-w-full overflow-x-clip">{children}</main>;
 }

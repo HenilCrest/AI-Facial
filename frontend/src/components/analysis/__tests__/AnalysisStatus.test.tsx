@@ -7,13 +7,13 @@ describe("AnalysisStatus", () => {
   it("shows a pending/checkout message", () => {
     render(<AnalysisStatus status="pending" onRetry={jest.fn()} />);
 
-    expect(screen.getByText(/preparing checkout/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /preparing checkout/i })).toBeInTheDocument();
   });
 
   it("shows a processing/generation message", () => {
     render(<AnalysisStatus status="processing" onRetry={jest.fn()} />);
 
-    expect(screen.getByText(/generating your report/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /generating your report/i })).toBeInTheDocument();
   });
 
   it("shows the failure reason and a retry action on failure", async () => {

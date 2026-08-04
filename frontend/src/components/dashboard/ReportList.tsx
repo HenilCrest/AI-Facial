@@ -1,6 +1,5 @@
-// Dashboard report list component (TASK-11.2/TASK-11.3): fetches
-// `GET /api/v1/reports` (§8.11) for the current page and renders the
-// populated/empty/error states plus pagination controls.
+// Dashboard report list (TASK-11.2/TASK-11.3): fetches `GET /api/v1/reports`
+// and renders summary stats, list rows, empty/error states, and pagination.
 "use client";
 
 import { useEffect, useState } from "react";
@@ -8,14 +7,13 @@ import Link from "next/link";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { DashboardStats } from "@/components/dashboard/DashboardStats";
 import { Pagination } from "@/components/dashboard/Pagination";
 import { ReportListItem } from "@/components/dashboard/ReportListItem";
 import { ApiError } from "@/services/apiClient";
 import { reportService } from "@/services/reportService";
 import type { ReportListResponse } from "@/services/reportService";
 
-// §8.11: 🔵 exact default not specified by source docs; matches the
-// backend's own `DEFAULT_PAGE_SIZE` (`report/router.py`).
 const PAGE_SIZE = 20;
 
 export function ReportList() {
@@ -58,7 +56,11 @@ export function ReportList() {
   }
 
   if (isLoading) {
-    return <LoadingSpinner message="Loading your reports..." />;
+    return (
+      <div className="flex-none grid place-items-center content-center justify-items-center w-full min-h-[240px] px-md py-2xl box-border">
+        <LoadingSpinner stacked message="Loading your reports..." />
+      </div>
+    );
   }
 
   if (error) {
@@ -70,21 +72,45 @@ export function ReportList() {
       <EmptyState
         message="You haven't started an analysis yet."
         action={
-          <Link href="/questionnaire" className="ui-button ui-button--primary ui-button--sm">
-            Start your analysis
+          <Link
+            href="/questionnaire"
+            className="group inline-flex items-center justify-center gap-sm rounded-full border border-transparent font-medium cursor-pointer transition duration-150 ease-in-out bg-bloom text-white hover:bg-bloom-hover px-lg py-sm text-md"
+          >
+            Start analysis{" "}
+            <span className="inline-block transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">
+              →
+            </span>
           </Link>
         }
       />
     );
   }
 
+  const unlockedCount =
+    result.unlocked_count ?? result.reports.filter((report) => report.is_unlocked).length;
+  const lockedCount =
+    result.locked_count ?? Math.max(result.total - unlockedCount, 0);
+
   return (
-    <div className="dashboard-list">
-      <ul className="dashboard-list__items">
-        {result.reports.map((report) => (
-          <ReportListItem key={report.id} report={report} />
-        ))}
-      </ul>
+    <div className="flex flex-col gap-xl">
+      <DashboardStats
+        total={result.total}
+        unlockedCount={unlockedCount}
+        lockedCount={lockedCount}
+      />
+      <div className="flex flex-col gap-md">
+        <div className="flex items-baseline justify-between gap-md">
+          <h2 className="m-0 text-md font-[650] tracking-[-0.01em] text-ink">Recent analyses</h2>
+          <span className="font-mono text-xs tracking-[0.06em] uppercase text-slate">
+            {result.total} total
+          </span>
+        </div>
+        <ul className="list-none m-0 p-0 flex flex-col gap-md">
+          {result.reports.map((report) => (
+            <ReportListItem key={report.id} report={report} />
+          ))}
+        </ul>
+      </div>
       <Pagination
         page={result.page}
         pageSize={result.page_size}

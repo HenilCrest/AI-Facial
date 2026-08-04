@@ -34,16 +34,22 @@ async def upload_image(
     user: User = Depends(get_current_user),
     service: UploadService = Depends(get_upload_service),
 ) -> dict[str, Any]:
-    """`POST /api/v1/images/upload` (§8.4) — guest-compatible.
+    """`POST /api/v1/images/upload` (§8.4) — requires authentication (TASK-5.3).
 
-    Accepts a single `multipart/form-data` file field, validates it, and
-    returns the resolved `validation_status` — `'valid'` or `'rejected'`
-    (with `rejection_reason`) — since the check is fully synchronous
-    (`ARCHITECTURE.md` §5).
+    Accepts a single `multipart/form-data` file field, validates it in
+    memory, and — only when every check passes — stores the file and
+    returns `validation_status: 'valid'` with `guideline_checks`.
+    Guideline / sanity failures raise `422` with the rejection message
+    and per-item outcomes in `errors` (nothing written to R2, no DB row).
     """
     data = await file.read()
-    image = service.upload_image(user.id, data, file.content_type or "")
-    payload = UploadedImageCreatedSchema.model_validate(image).model_dump(mode="json")
+    result = service.upload_image(user.id, data, file.content_type or "")
+    payload = UploadedImageCreatedSchema.model_validate(result.image).model_dump(mode="json")
+    payload["rejection_reason"] = result.image.rejection_reason
+    payload["guideline_checks"] = [
+        {"id": check.id, "passed": check.passed, "message": check.message}
+        for check in result.guideline_checks
+    ]
     return success_response(payload, "Image uploaded.")
 
 

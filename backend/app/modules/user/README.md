@@ -1,11 +1,33 @@
 # User Module
 
-Minimal identity/session anchor. Every other module scopes data by user_id through this module. See ARCHITECTURE.md §4 and Open Item #1 (TASK-5.1 checkpoint).
+Account-based identity/session anchor and authentication. Every other module
+scopes data by `user_id` through this module. See `ARCHITECTURE.md` §4.2a/§9
+and `BRD.md` §9/§11.
 
-## Checkpoint decision (TASK-5.1, Open Item #1) — resolved
+## Authentication decision (Open Item #1) — resolved 2026-08-03
 
-**Decision:** fully anonymous, cookie-based session identity — option (a) from `TASKS.md` TASK-5.1. No password, email, or OAuth step. Confirmed with the human developer (not assumed) before implementation.
+**Decision:** account-based, session-cookie authentication (email + bcrypt
+password hash). Supersedes the prior anonymous-session design (`TASKS.md`
+TASK-5.1's original resolution) — see `CLAUDE.md` §19 "Tenth post-Phase-10
+requirement change" for the full history.
 
-**How it works:** `get_current_user` (`dependencies.py`) reads a signed `session_token` (httpOnly cookie, or `Authorization: Bearer` as an equivalent per `API_SPEC.md` §4). No credential -> a new `users` row is bootstrapped transparently and the cookie is issued. An invalid/expired/tampered credential -> `401` (never silently re-bootstrapped, so a forged token can't be used to probe for another identity). `last_seen_at` is updated with a 5-minute debounce (TASK-5.2).
+**How it works:**
 
-**Not yet possible:** the frontend cannot resolve/display the real `userId` client-side — there is no `GET /api/v1/users/me` (or equivalent) in `API_SPEC.md`, and the cookie is intentionally httpOnly. `useSession()` (frontend) reflects this: `userId` stays `null` until a future phase adds a confirmed identity-echoing endpoint.
+- `POST /auth/signup` / `POST /auth/signin` (`router.py`) create/verify an
+  account and issue a signed `session_token` (httpOnly, `Secure`,
+  `SameSite=lax` cookie; `Authorization: Bearer` accepted as an equivalent
+  per `API_SPEC.md` §4).
+- `get_current_user` (`dependencies.py`, TASK-5.3) reads that credential.
+  **No credential -> `401`** — there is no anonymous-bootstrap fallback.
+  An invalid/expired/tampered credential, or one that no longer resolves
+  to an existing user, is also `401`.
+- `POST /auth/signout` clears the cookie. `GET /auth/me` returns the
+  current user, for the frontend to bootstrap signed-in/signed-out nav
+  state.
+- Passwords are hashed with bcrypt (`core/security.py::hash_password`);
+  the plaintext is never persisted, logged, or returned.
+- `last_seen_at` is updated with a 5-minute debounce.
+
+**No endpoint is guest-compatible** except `GET /questionnaire`,
+`POST /auth/signup`, `POST /auth/signin`, and the Stripe webhook
+(`API_SPEC.md` §4).

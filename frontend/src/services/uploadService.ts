@@ -1,7 +1,14 @@
-// Upload API service (TASK-7.8), typed against API_SPEC.md §8.4-8.5.
+// Upload API service (TASK-7.8), typed against API_SPEC.md §8.4-8.5 plus
+// additive `guideline_checks` so the checklist UI can show per-item results.
 import { apiClient } from "./apiClient";
 
 export type ValidationStatus = "pending" | "valid" | "rejected";
+
+export interface GuidelineCheck {
+  id: string;
+  passed: boolean;
+  message?: string | null;
+}
 
 export interface UploadedImageCreated {
   id: string;
@@ -9,12 +16,15 @@ export interface UploadedImageCreated {
   mime_type: string;
   file_size_bytes: number;
   created_at: string;
+  rejection_reason?: string | null;
+  guideline_checks?: GuidelineCheck[];
 }
 
 export interface UploadedImageStatus {
   id: string;
   validation_status: ValidationStatus;
   rejection_reason?: string | null;
+  guideline_checks?: GuidelineCheck[];
 }
 
 export const uploadService = {

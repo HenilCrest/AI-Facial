@@ -1,13 +1,31 @@
 """Unit tests for the upload orchestration service (TASK-7.5)."""
 
 import uuid
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from app.modules.upload.guideline_checks import GuidelineCheck, GuidelineEvaluation
 from app.modules.upload.service import UploadService
 from tests.modules.upload.conftest import make_image_bytes
+
+
+def _all_pass_evaluation() -> GuidelineEvaluation:
+    return GuidelineEvaluation(
+        checks=tuple(
+            GuidelineCheck(id=item_id, passed=True, message=None)
+            for item_id in (
+                "facing",
+                "lighting",
+                "framing",
+                "clear",
+                "expression",
+                "distance",
+            )
+        ),
+        rejection_reason=None,
+    )
 
 
 def _service() -> tuple[UploadService, MagicMock, MagicMock]:
@@ -18,12 +36,16 @@ def _service() -> tuple[UploadService, MagicMock, MagicMock]:
 
 
 class TestUploadImage:
-    def test_valid_image_is_stored_and_persisted_as_valid(self) -> None:
+    @patch(
+        "app.modules.upload.service.evaluate_photo_guidelines",
+        return_value=_all_pass_evaluation(),
+    )
+    def test_valid_image_is_stored_and_persisted_as_valid(self, _mock_guidelines) -> None:
         service, repository, storage = _service()
         user_id = uuid.uuid4()
         data = make_image_bytes(400, 400, "JPEG")
 
-        service.upload_image(user_id, data, "image/jpeg")
+        result = service.upload_image(user_id, data, "image/jpeg")
 
         storage.save.assert_called_once()
         assert storage.save.call_args.args[0] == user_id
@@ -31,16 +53,41 @@ class TestUploadImage:
         kwargs = repository.create.call_args.kwargs
         assert kwargs["validation_status"] == "valid"
         assert kwargs["rejection_reason"] is None
+        assert kwargs["storage_reference"] == "images/user/token.jpg"
+        assert all(check.passed for check in result.guideline_checks)
 
-    def test_too_small_image_is_stored_and_persisted_as_rejected(self) -> None:
-        service, repository, _storage = _service()
+    def test_too_small_image_raises_without_storage_or_db(self) -> None:
+        service, repository, storage = _service()
         data = make_image_bytes(10, 10, "JPEG")
 
-        service.upload_image(uuid.uuid4(), data, "image/jpeg")
+        with pytest.raises(ValidationError) as exc_info:
+            service.upload_image(uuid.uuid4(), data, "image/jpeg")
 
-        kwargs = repository.create.call_args.kwargs
-        assert kwargs["validation_status"] == "rejected"
-        assert kwargs["rejection_reason"] is not None
+        storage.save.assert_not_called()
+        repository.create.assert_not_called()
+        assert exc_info.value.message
+        assert exc_info.value.errors
+        assert all(error["code"] == "guideline_failed" for error in exc_info.value.errors)
+
+    @patch(
+        "app.modules.upload.service.evaluate_photo_guidelines",
+        return_value=GuidelineEvaluation(
+            checks=(GuidelineCheck("facing", False, "No face detected in the uploaded image."),),
+            rejection_reason="No face detected in the uploaded image.",
+        ),
+    )
+    def test_guideline_failure_raises_without_storage_or_db(self, _mock_guidelines) -> None:
+        service, repository, storage = _service()
+        data = make_image_bytes(400, 400, "JPEG")
+
+        with pytest.raises(ValidationError) as exc_info:
+            service.upload_image(uuid.uuid4(), data, "image/jpeg")
+
+        storage.save.assert_not_called()
+        repository.create.assert_not_called()
+        assert "No face detected" in exc_info.value.message
+        assert exc_info.value.errors[0]["field"] == "facing"
+        assert exc_info.value.errors[0]["code"] == "guideline_failed"
 
     def test_unreadable_file_raises_before_touching_storage_or_repository(self) -> None:
         service, repository, storage = _service()

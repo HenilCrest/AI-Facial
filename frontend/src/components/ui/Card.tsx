@@ -7,7 +7,12 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 export function Card({ children, className, ...rest }: CardProps) {
   return (
-    <div className={["ui-card", className ?? ""].filter(Boolean).join(" ")} {...rest}>
+    <div
+      className={["bg-canvas border border-mist rounded-lg p-lg", className ?? ""]
+        .filter(Boolean)
+        .join(" ")}
+      {...rest}
+    >
       {children}
     </div>
   );

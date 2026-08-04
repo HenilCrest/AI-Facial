@@ -42,7 +42,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (variant: ToastVariant, message: string) => {
       const id = nextId.current++;
-      setToasts((current) => [...current, { id, variant, message }]);
+      // Replace the stack rather than stacking — a leftover success toast
+      // must not sit next to a newer failure (e.g. upload rejected after a
+      // prior "guidelines passed" message was still on screen).
+      setToasts([{ id, variant, message }]);
       setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
     },
     [dismiss],
@@ -59,16 +62,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           `role="alert"` — a toast is a supplementary notification, not the
           page's sole error-bearing element, so it must stay distinguishable
           from `getByRole("alert")`-style queries against that element. */}
-      <div className="ui-toast-stack" aria-label="Notifications" aria-live="polite">
+      <div
+        className="fixed top-lg right-lg max-sm:top-[max(var(--spacing-md),env(safe-area-inset-top))] max-sm:right-[max(var(--spacing-md),env(safe-area-inset-right))] max-sm:left-[max(var(--spacing-md),env(safe-area-inset-left))] flex flex-col gap-sm z-[1100] w-[min(380px,calc(100%-var(--spacing-xl)))] max-w-[calc(100%-var(--spacing-xl))] max-sm:w-auto max-sm:max-w-none box-border"
+        aria-label="Notifications"
+        aria-live="polite"
+      >
         {toasts.map((toast) => (
-          <div key={toast.id} className={`ui-toast ui-toast--${toast.variant}`}>
-            <span className="ui-toast__icon" aria-hidden="true">
+          <div
+            key={toast.id}
+            className={[
+              "flex items-start gap-sm p-md rounded-md bg-canvas shadow-md border-l-4 text-sm text-ink animate-[ui-toast-in_0.25s_cubic-bezier(0.16,1,0.3,1)]",
+              toast.variant === "success" ? "border-l-success" : "border-l-danger",
+            ].join(" ")}
+          >
+            <span
+              className={[
+                "flex-shrink-0 inline-flex items-center justify-center w-[22px] h-[22px] mt-px rounded-full text-xs font-bold text-on-dark",
+                toast.variant === "success" ? "bg-success" : "bg-danger",
+              ].join(" ")}
+              aria-hidden="true"
+            >
               {toast.variant === "success" ? "✓" : "!"}
             </span>
-            <span className="ui-toast__body">{toast.message}</span>
+            <span className="flex-1 pt-0.5 leading-snug">{toast.message}</span>
             <button
               type="button"
-              className="ui-toast__close"
+              className="flex-shrink-0 bg-transparent border-0 cursor-pointer text-md leading-none text-slate hover:text-ink p-0"
               aria-label="Dismiss notification"
               onClick={() => dismiss(toast.id)}
             >

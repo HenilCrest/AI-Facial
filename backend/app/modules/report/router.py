@@ -49,11 +49,13 @@ def _build_enrichment_client(settings: Settings) -> SupportsGenerate | None:
 
     **Client-directed change (2026-07-30): Gemini removed.** The
     self-hosted Ollama runtime (`Settings.llm_runtime_url`/`llm_model_name`,
-    `llama3.2:3b`) is now the only enrichment backend — no hosted-API
-    fallback. `None` when `llm_runtime_url` is unset, meaning enrichment is
-    skipped entirely and `ReportService` renders the original terse content.
+    `llama3.2:3b`) is the only enrichment backend. Skipped when
+    `report_enrichment_enabled` is false or when `llm_runtime_url` is
+    unset; `ReportService` then renders the original persisted analysis
+    content. Prefetch after payment absorbs enrichment latency so Download
+    stays fast while reports remain detailed.
     """
-    if not settings.llm_runtime_url:
+    if not settings.report_enrichment_enabled or not settings.llm_runtime_url:
         return None
     return LLMClient(
         settings.llm_runtime_url,
@@ -116,6 +118,47 @@ def _run_render_in_background(
         session.close()
 
 
+def prefetch_report_pdf(analysis_id: uuid.UUID, settings: Settings) -> None:
+    """Start PDF generation as soon as analysis content exists (post-payment).
+
+    Called from `analysis/router.py::run_pipeline_in_background` after a
+    successful CV+LLM run — so enrichment + PDF render finish while the
+    user is viewing the on-screen report, and `GET .../download` usually
+    returns a ready PDF on the first click (no wait). Skips when a
+    `generated` or in-flight `pending` row already exists. Never raises.
+    """
+    from app.modules.report.pdf_generator import TEMPLATE_VERSION
+
+    session = SessionLocal()
+    report_file_id: uuid.UUID | None = None
+    try:
+        report_repo = ReportFileRepository(session)
+        if report_repo.get_latest_generated(analysis_id) is not None:
+            logger.info("Report %s: PDF already generated; skipping prefetch.", analysis_id)
+            return
+        latest = report_repo.get_latest(analysis_id)
+        if latest is not None and latest.status == "pending":
+            logger.info("Report %s: PDF render already pending; skipping prefetch.", analysis_id)
+            return
+        pending = report_repo.create_pending(
+            facial_analysis_id=analysis_id, template_version=TEMPLATE_VERSION
+        )
+        session.commit()
+        report_file_id = pending.id
+        logger.info(
+            "Report %s: prefetch scheduled (report_file=%s).", analysis_id, report_file_id
+        )
+    except Exception:
+        logger.exception("Report %s: failed to schedule PDF prefetch.", analysis_id)
+        session.rollback()
+        return
+    finally:
+        session.close()
+
+    if report_file_id is not None:
+        _run_render_in_background(report_file_id, analysis_id, settings)
+
+
 @router.get("")
 def list_reports(
     page: int = Query(default=1, ge=1),
@@ -125,10 +168,19 @@ def list_reports(
 ) -> dict[str, Any]:
     """`GET /api/v1/reports` (§8.11) — the caller's own reports, most-recent-first."""
     items, total = service.list_reports(user.id, page, page_size)
+    unlocked_count = service.count_unlocked_reports(user.id)
     reports = [
         ReportListItemSchema.model_validate(item).model_dump(mode="json") for item in items
     ]
-    data = {"reports": reports, "page": page, "page_size": page_size, "total": total}
+    data = {
+        "reports": reports,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        # Additive dashboard summary fields (client-directed 2026-08-04).
+        "unlocked_count": unlocked_count,
+        "locked_count": max(total - unlocked_count, 0),
+    }
     return success_response(data, "")
 
 
@@ -204,15 +256,12 @@ def download_report(
     service: ReportService = Depends(get_report_service),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    """`GET /api/v1/reports/{id}/download` (§8.13) — the branded PDF, generated on demand.
+    """`GET /api/v1/reports/{id}/download` (§8.13) — the branded PDF.
 
-    Returns the PDF binary directly (`Content-Type: application/pdf`)
-    rather than a signed URL — one of the two response shapes §8.13
-    explicitly allows, and the one that works uniformly across both
-    storage backends (a local-filesystem `storage_reference` is not
-    itself a URL a browser could fetch; R2's is, but branching the
-    response shape by backend would leak a storage implementation detail
-    into this router).
+    Preferentially serves a PDF already prefetched after payment (pipeline
+    complete → `prefetch_report_pdf`). If none is ready yet, starts
+    generate-on-demand and returns `202` until the background render
+    finishes — same contract as before.
     """
     state = service.get_download(user.id, analysis_id)
 

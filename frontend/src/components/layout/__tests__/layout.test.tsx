@@ -7,15 +7,26 @@
 // (`ARCHITECTURE.md` §10's "no silent failures" posture), so its catch and
 // recover paths are exercised properly.
 import { render, screen } from "@/test-utils";
+import { render as rtlRender } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SessionProvider } from "@/hooks/useSession";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Footer } from "../Footer";
 import { Header } from "../Header";
 import { Logo } from "../Logo";
 import { PageContainer } from "../PageContainer";
 
+const usePathname = jest.fn(() => "/");
+jest.mock("next/navigation", () => ({
+  usePathname: () => usePathname(),
+}));
+
 describe("Header", () => {
-  it("renders the brand link and primary navigation", () => {
+  beforeEach(() => {
+    usePathname.mockReturnValue("/");
+  });
+
+  it("renders the brand link and How it works, no Pricing entry (BRD.md §9)", () => {
     render(<Header />);
 
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
@@ -24,20 +35,71 @@ describe("Header", () => {
       "href",
       "/#how-it-works",
     );
-    expect(screen.getByRole("link", { name: "Start my analysis" })).toHaveAttribute(
-      "href",
-      "/questionnaire",
+    expect(screen.queryByText(/pricing/i)).not.toBeInTheDocument();
+  });
+
+  it("shows Sign in / Sign up when signed out", async () => {
+    rtlRender(
+      <SessionProvider value={{ user: null, isLoading: false, error: null }}>
+        <Header />
+      </SessionProvider>,
     );
+
+    expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/signin");
+    expect(screen.getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup");
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+  });
+
+  it("shows How it works / Dashboard / Sign out on the homepage when signed in", async () => {
+    render(<Header />);
+
+    expect(screen.getByRole("link", { name: "How it works" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+  });
+
+  it("hides How it works / Dashboard on non-home pages when signed in, keeping Sign out", async () => {
+    usePathname.mockReturnValue("/questionnaire");
+    render(<Header />);
+
+    expect(screen.queryByRole("link", { name: "How it works" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("renders nothing auth-dependent while the session is still loading", () => {
+    rtlRender(
+      <SessionProvider value={{ user: null, isLoading: true, error: null }}>
+        <Header />
+      </SessionProvider>,
+    );
+
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "How it works" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+  });
+
+  it("hides How it works / Sign out while analysis is generating or confirming payment", () => {
+    usePathname.mockReturnValue("/analysis/analysis-1");
+    render(<Header />);
+
+    expect(screen.getByRole("link", { name: /MyFace/ })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "How it works" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
   });
 });
 
 describe("Footer", () => {
-  it("renders the current year in the copyright line", () => {
+  it("renders the copyright line", () => {
     render(<Footer />);
 
-    expect(
-      screen.getByText(new RegExp(`${new Date().getFullYear()} MyFace`)),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/2026 MyFace/)).toBeInTheDocument();
   });
 });
 

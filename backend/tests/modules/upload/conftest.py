@@ -6,10 +6,14 @@ from PIL import Image
 
 
 def make_image_bytes(
-    width: int = 400, height: int = 400, fmt: str = "JPEG", with_exif: bool = False
+    width: int = 400,
+    height: int = 400,
+    fmt: str = "JPEG",
+    with_exif: bool = False,
+    color: tuple[int, int, int] = (120, 140, 160),
 ) -> bytes:
     """Return in-memory encoded image bytes for use as upload test fixtures."""
-    image = Image.new("RGB", (width, height), color=(120, 140, 160))
+    image = Image.new("RGB", (width, height), color=color)
     output = io.BytesIO()
     if with_exif:
         exif = image.getexif()

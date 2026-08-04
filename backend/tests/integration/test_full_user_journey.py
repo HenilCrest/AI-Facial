@@ -65,11 +65,13 @@ from app.modules.report.service import ReportService
 from app.modules.report.storage import ReportStorage
 from app.modules.upload.repository import UploadedImageRepository
 from app.modules.upload.router import router as upload_router
+from app.modules.user.router import router as auth_router
 from tests.modules.analysis.cv.conftest import make_synthetic_face_bytes
 
 TEST_SECRET = "test-session-secret"
 CHECKOUT_SESSION_ID = "cs_test_journey_1"
 CHECKOUT_URL = "https://checkout.stripe.test/c/pay/cs_test_journey_1"
+_SIGNUP_PASSWORD = "correct-horse-battery-staple"
 
 
 # --------------------------------------------------------------------------
@@ -246,6 +248,7 @@ def app(
     application.dependency_overrides[get_report_service] = _get_report_service
 
     for module_router in (
+        auth_router,
         questionnaire_router,
         upload_router,
         analysis_router,
@@ -262,18 +265,34 @@ def client(app: FastAPI) -> TestClient:
 
 
 def _new_session(app: FastAPI) -> TestClient:
-    """A fresh anonymous browser session.
+    """A fresh browser session with no account/session yet.
 
     `base_url` must be **https** so the identity cookie actually sticks:
-    `user/dependencies.py::_set_session_cookie` issues it with
+    `user/dependencies.py::set_session_cookie` issues it with
     `secure=True` (the HTTPS-everywhere posture in `ARCHITECTURE.md` §9),
     and httpx's cookie jar correctly refuses to store a `Secure` cookie
     received over plain `http://testserver`. The per-module router tests
     sidestep this by pinning a token directly; this test deliberately does
-    not, because exercising the real transparent-bootstrap flow
-    (`API_SPEC.md` §4) is part of what an end-to-end journey is for.
+    not, because exercising the real signup-then-cookie-carries-forward
+    flow (`API_SPEC.md` §4/§8.0.1) is part of what an end-to-end journey
+    is for. Every journey must call `_sign_up` before any other step —
+    TASK-5.3 removed the anonymous-bootstrap fallback this session used to
+    rely on.
     """
     return TestClient(app, base_url="https://testserver")
+
+
+def _sign_up(client: TestClient, email: str | None = None) -> str:
+    """Step 0: create an account and start the session the whole journey rides on."""
+    response = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email or f"journey-{uuid.uuid4()}@example.com",
+            "password": _SIGNUP_PASSWORD,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["data"]["id"])
 
 
 # --------------------------------------------------------------------------
@@ -410,6 +429,9 @@ class TestFullUserJourney:
         llm_client: FakeLLMClient,
     ) -> None:
         """The complete `PROJECT_OVERVIEW.md` §7 journey, in one session."""
+        # --- 0. Sign up (TASK-5.3: no anonymous-bootstrap fallback) ------
+        _sign_up(client)
+
         # --- 1. Questionnaire --------------------------------------------
         response_id = _complete_questionnaire(client)
 
@@ -511,6 +533,7 @@ class TestFullUserJourney:
         ever arrives. The analysis must stay locked *and* still be payable —
         not wedged in a state that blocks a second attempt.
         """
+        _sign_up(client)
         response_id = _complete_questionnaire(client)
         image_id = _upload_photo(client)
         analysis_id = _create_analysis(client, response_id, image_id)
@@ -534,6 +557,7 @@ class TestFullUserJourney:
         same event more than once. A second delivery must be acknowledged
         (`200`, so Stripe stops retrying) while changing nothing.
         """
+        _sign_up(client)
         response_id = _complete_questionnaire(client)
         image_id = _upload_photo(client)
         analysis_id = _create_analysis(client, response_id, image_id)
@@ -567,6 +591,7 @@ class TestFullUserJourney:
             def generate(self, prompt: str) -> str:
                 return "this is not JSON at all"
 
+        _sign_up(client)
         response_id = _complete_questionnaire(client)
         image_id = _upload_photo(client)
         analysis_id = _create_analysis(client, response_id, image_id)
@@ -593,12 +618,14 @@ class TestFullUserJourney:
         the two users' rows are created through the real journey, so the
         check covers ownership as actually established end-to-end.
         """
+        _sign_up(client)
         response_id = _complete_questionnaire(client)
         image_id = _upload_photo(client)
         owner_analysis_id = _create_analysis(client, response_id, image_id)
 
-        # A completely separate anonymous session (its own bootstrap cookie).
+        # A completely separate account (its own session, its own signup).
         other = _new_session(app)
+        _sign_up(other)
         assert other.get(f"/api/v1/reports/{owner_analysis_id}").status_code == 404
         assert other.get(f"/api/v1/analysis/{owner_analysis_id}").status_code in (403, 404)
         assert other.get("/api/v1/reports").json()["data"]["total"] == 0

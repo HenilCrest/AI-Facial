@@ -62,7 +62,7 @@ it("shows the empty state with a call-to-action when there are no reports", asyn
   render(<ReportList />);
 
   await waitFor(() => expect(screen.getByText(/haven't started/i)).toBeInTheDocument());
-  expect(screen.getByRole("link", { name: "Start your analysis" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Start analysis/i })).toHaveAttribute(
     "href",
     "/questionnaire",
   );
@@ -77,17 +77,21 @@ it("renders a mixed locked/unlocked list and pagination", async () => {
     page: 1,
     page_size: 1,
     total: 2,
+    unlocked_count: 1,
+    locked_count: 1,
   });
 
   render(<ReportList />);
 
   await waitFor(() => expect(screen.getByText("Unlocked")).toBeInTheDocument());
   expect(screen.getByText("Locked")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "View report" })).toHaveAttribute(
+  expect(screen.getByLabelText("Report summary")).toBeInTheDocument();
+  expect(screen.getByText("Total reports")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /View report/i })).toHaveAttribute(
     "href",
     "/reports/analysis-1",
   );
-  expect(screen.getByRole("link", { name: "Complete payment" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Complete payment/i })).toHaveAttribute(
     "href",
     "/reports/analysis-2",
   );

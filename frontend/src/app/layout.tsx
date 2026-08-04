@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope, IBM_Plex_Mono } from "next/font/google";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -23,16 +23,24 @@ export const metadata: Metadata = {
   title: "MyFace",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${plexMono.variable}`}>
-      <body>
+    <html lang="en" className={`${manrope.variable} ${plexMono.variable}`} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <ErrorBoundary>
           <ToastProvider>
             <SessionProvider>
-              <Header />
-              <PageContainer>{children}</PageContainer>
-              <Footer />
+              <div className="min-h-screen min-h-[100dvh] flex flex-col overflow-x-clip max-w-full">
+                <Header />
+                <PageContainer>{children}</PageContainer>
+                <Footer />
+              </div>
             </SessionProvider>
           </ToastProvider>
         </ErrorBoundary>

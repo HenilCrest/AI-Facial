@@ -105,33 +105,32 @@ Notes on this flow, all traceable to `ARCHITECTURE.md`:
 
 ## 4. Authentication
 
-🔴 **Open Question — not resolved by any source document.** `ARCHITECTURE.md` §15 (item 1) and `DATABASE.md` §13 (item 1) both explicitly flag the authentication mechanism as unconfirmed. This document does not invent one. What follows is the *expected API behavior* the chosen mechanism must satisfy — not a specific implementation.
+✅ **Resolved (supersedes the Open Question this section previously described).** Per `BRD.md` §9/§11 and `docs/CLAUDE_v1.md` §14, account-based, session-cookie authentication is required. This resolves `ARCHITECTURE.md` §15 (item 1) and `DATABASE.md` §13 (item 1).
 
 **What is confirmed:**
 
-- A per-user identity must exist by the time a `facial_analyses`, `payments`, or `reports` endpoint is called, because every one of those resources is scoped to a `user_id` (`DATABASE.md` §5.1, §9).
-- `users.email` is nullable, which the database design explicitly frames as support for "a guest/anonymous-session flow if that's the eventual auth direction" (`DATABASE.md` §5.1 Notes) — so the API must not assume every user has a verified email at request time.
-- Every endpoint that reads or writes a resource owned by a specific user must reject requests where the authenticated identity does not match the resource's `user_id`, per `ARCHITECTURE.md` §9 ("no access via a guessed or shared identifier").
+- A user must sign up (`POST /api/v1/auth/signup`) or sign in (`POST /api/v1/auth/signin`) before a `questionnaire_responses`, `uploaded_images`, `facial_analyses`, `payments`, or `reports` endpoint may be called — every one of those resources is scoped to a `user_id` (`DATABASE.md` §5.1, §9).
+- `users.email` is required and unique (`DATABASE.md` §5.1) — there is no guest/anonymous identity anywhere in this API.
+- Every endpoint that reads or writes a resource owned by a specific user must reject requests where the authenticated identity does not match the resource's `user_id`, per `ARCHITECTURE.md` §9 ("no access via a guessed or shared identifier"). A client-supplied `user_id` in a request body is never trusted.
 
-**Expected request shape (mechanism-agnostic):**
+**Confirmed request shape:**
 
-Every authenticated request carries an identity credential in one of these forms, whichever mechanism is ultimately confirmed:
+The backend issues a signed, HttpOnly, Secure, `SameSite=lax` session cookie (`session_token`) on successful `POST /auth/signup` or `POST /auth/signin`. Every subsequent request on a browser client carries it automatically:
 
 ```
-Authorization: Bearer <token>
+Cookie: session_token=<signed-token>
 ```
-or an equivalent session cookie set by the backend after an anonymous session is created.
 
-Until the mechanism is confirmed, this document marks every endpoint below as **"Authentication Required: Yes (mechanism unresolved — see §16)"** rather than specifying a header name, token format, or expiry.
+A bearer token (`Authorization: Bearer <token>`) carrying the same signed session value is also accepted, for non-browser clients. There is no anonymous-bootstrap path — a request with neither a valid cookie nor a valid bearer token is rejected with `401` (see §10), it is never transparently issued a new identity.
 
-**Endpoints that must work without a *pre-existing* verified account (guest-compatible), per the confirmed guest-friendly `users.email` design:**
+**No endpoint is guest-compatible.** Every endpoint outside this exception list requires a valid session:
 
-- `POST /api/v1/questionnaire/responses`
-- `POST /api/v1/images/upload`
-- `POST /api/v1/analysis`
-- `POST /api/v1/payments/checkout`
+- `GET /api/v1/questionnaire` (the questionnaire structure itself is public/static; only *submitting* responses requires auth)
+- `POST /api/v1/auth/signup`
+- `POST /api/v1/auth/signin`
+- `POST /api/v1/payments/webhook` (authenticated separately, via `Stripe-Signature` — see §12)
 
-These may still require an anonymous session identity to exist (created transparently on first contact), but must not require a verified email/password account, since no such requirement was confirmed by the client.
+`POST /api/v1/questionnaire/responses`, `POST /api/v1/images/upload`, `POST /api/v1/analysis`, and `POST /api/v1/payments/checkout` — previously listed here as guest-compatible — now all require an authenticated session, per the confirmed requirement above.
 
 ---
 
@@ -141,7 +140,8 @@ These may still require an anonymous session identity to exist (created transpar
 
 | Header | Required | Notes |
 |---|---|---|
-| `Authorization` | Yes, on all endpoints except the Stripe webhook | Exact scheme unresolved — see §4 |
+| `Cookie` (`session_token`) or `Authorization: Bearer <token>` | Yes, on all endpoints except `GET /questionnaire`, `POST /auth/signup`, `POST /auth/signin`, and the Stripe webhook | Session-cookie scheme confirmed — see §4 |
+| `X-CSRF-Token` | Yes, on state-changing (`POST`/`PUT`/`DELETE`) requests once a session exists | Required alongside the `SameSite=lax` cookie attribute now that authentication is a real credentialed session, not a bootstrap convenience — see `ARCHITECTURE.md` §9 |
 | `Content-Type` | Yes | `application/json` for JSON bodies; `multipart/form-data` for image upload |
 | `Stripe-Signature` | Yes, on the webhook endpoint only | Used to verify the payload originated from Stripe — see §12 |
 | `Idempotency-Key` | 🔵 Recommended | Not confirmed by source docs; recommended on `POST /api/v1/payments/checkout` and `POST /api/v1/analysis` to safely handle client-side retry on network failure |
@@ -195,6 +195,15 @@ Every endpoint in this API returns the same envelope, regardless of module.
 
 ## 7. API Endpoints
 
+### Authentication
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/auth/signup` | Create an account (email + password) and start a session |
+| `POST` | `/api/v1/auth/signin` | Authenticate an existing account and start a session |
+| `POST` | `/api/v1/auth/signout` | Invalidate the current session |
+| `GET` | `/api/v1/auth/me` | Return the currently authenticated user |
+
 ### Questionnaire
 
 | Method | Path | Purpose |
@@ -241,11 +250,146 @@ No endpoint exists for the computer vision or LLM stages individually — per `A
 
 ## 8. Endpoint Details
 
+### 8.0.1 `POST /api/v1/auth/signup`
+
+**Purpose:** Creates a new account and starts an authenticated session.
+
+**Authentication Required:** No (this is how a session begins).
+
+**Request Headers:** `Content-Type: application/json`.
+
+**Request Body:**
+
+```json
+{
+  "email": "jane@example.com",
+  "password": "correct-horse-battery-staple"
+}
+```
+
+**Path Parameters:** None.
+
+**Query Parameters:** None.
+
+**Validation Rules:**
+
+- `email` — required; valid email format; must not already exist in `users` (`DATABASE.md` §5.1 unique constraint).
+- `password` — required; minimum length enforced server-side (exact threshold is a `TASKS.md` implementation detail, not a source-document requirement); never logged or echoed back.
+
+**Success Response — `201 Created`:**
+
+```json
+{
+  "success": true,
+  "message": "Account created.",
+  "data": {
+    "id": "9c3e1a2e-...-user",
+    "email": "jane@example.com",
+    "created_at": "2026-08-03T10:15:00Z"
+  }
+}
+```
+
+A `Set-Cookie: session_token=...; HttpOnly; Secure; SameSite=Lax` header accompanies the response.
+
+**Error Responses:**
+
+- `409 Conflict` — `email` already registered. Response shape is identical whether the account exists due to a prior signup or not, except for the specific `EMAIL_ALREADY_REGISTERED` code — this endpoint does not need to defend against enumeration the way sign-in does, since signup inherently confirms account existence by design.
+- `422 Unprocessable Entity` — invalid email format or password fails the minimum policy.
+
+**HTTP Status Codes:** `201`, `409`, `422`, `500`.
+
+**Business Rules:** `password_hash` is a salted hash (bcrypt/argon2) computed server-side; the plaintext password is never persisted, logged, or included in any response (`DATABASE.md` §10, `ARCHITECTURE.md` §9).
+
+---
+
+### 8.0.2 `POST /api/v1/auth/signin`
+
+**Purpose:** Authenticates an existing account and starts a session.
+
+**Authentication Required:** No (this is how a session begins).
+
+**Request Headers:** `Content-Type: application/json`.
+
+**Request Body:**
+
+```json
+{
+  "email": "jane@example.com",
+  "password": "correct-horse-battery-staple"
+}
+```
+
+**Success Response — `200 OK`:** Same `data` shape as §8.0.1, with the same `Set-Cookie` header.
+
+**Error Responses:**
+
+- `401 Unauthorized` — email not found, or password incorrect. **The response is identical in both cases** — same status code, message, and body — so this endpoint never leaks whether a given email is registered (account-enumeration prevention, mirroring the existence-leakage rule already established for reports in §13).
+- `422 Unprocessable Entity` — missing/malformed `email` or `password`.
+
+**HTTP Status Codes:** `200`, `401`, `422`, `500`.
+
+---
+
+### 8.0.3 `POST /api/v1/auth/signout`
+
+**Purpose:** Invalidates the current session.
+
+**Authentication Required:** Yes.
+
+**Request Body:** None.
+
+**Success Response — `200 OK`:**
+
+```json
+{
+  "success": true,
+  "message": "Signed out.",
+  "data": null
+}
+```
+
+The response clears the `session_token` cookie.
+
+**Error Responses:** `401 Unauthorized` — no valid session to sign out of.
+
+**HTTP Status Codes:** `200`, `401`, `500`.
+
+---
+
+### 8.0.4 `GET /api/v1/auth/me`
+
+**Purpose:** Returns the currently authenticated user, for the frontend to bootstrap session state on load and drive the signed-in/signed-out nav state (`ARCHITECTURE.md` §9 navigation invariant).
+
+**Authentication Required:** Yes.
+
+**Success Response — `200 OK`:**
+
+```json
+{
+  "success": true,
+  "message": "",
+  "data": {
+    "id": "9c3e1a2e-...-user",
+    "email": "jane@example.com",
+    "created_at": "2026-08-03T10:15:00Z"
+  }
+}
+```
+
+**Error Responses:** `401 Unauthorized` — no valid session.
+
+**HTTP Status Codes:** `200`, `401`.
+
+**Business Rules:** Never returns `password_hash` or any other credential material.
+
+---
+
 ### 8.1 `GET /api/v1/questionnaire`
 
 **Purpose:** Returns the current questionnaire definition (questions, options, branching rules) for the frontend to render. This is served from application configuration, not a database table, per `DATABASE.md` §5.2 Notes ("the structure/branching logic of the questionnaire itself... is treated as application-level configuration, not a database-driven entity").
 
-**Authentication Required:** 🔴 Unresolved (see §4) — likely not required, since this is static, non-user-specific content.
+**Authentication Required:** No — per the confirmed exception list in §4, this is static, non-user-specific content and one of the few endpoints reachable before sign-in.
 
 **Request Headers:** `Content-Type` not applicable (no body).
 
@@ -293,7 +437,7 @@ No endpoint exists for the computer vision or LLM stages individually — per `A
 
 **Purpose:** Persists a user's questionnaire answers, which become the personalization context for the AI analysis stage (`ARCHITECTURE.md` §4.3).
 
-**Authentication Required:** Yes (guest-compatible — see §4).
+**Authentication Required:** Yes (see §4 — no longer guest-compatible; a signed-in account is required).
 
 **Request Headers:** `Content-Type: application/json`.
 
@@ -382,7 +526,7 @@ No endpoint exists for the computer vision or LLM stages individually — per `A
 
 **Purpose:** Accepts the user's facial photo, applies validation, and stores a reference for downstream CV processing (`ARCHITECTURE.md` §4.4).
 
-**Authentication Required:** Yes (guest-compatible).
+**Authentication Required:** Yes (see §4 — no longer guest-compatible; a signed-in account is required).
 
 **Request Headers:** `Content-Type: multipart/form-data`.
 
@@ -426,7 +570,7 @@ Once validation completes (synchronously or as a fast background step, per `ARCH
 
 **HTTP Status Codes:** `201`, `401`, `413`, `415`, `422`, `500`.
 
-**Business Rules:** Rejected images are still persisted (with `validation_status = 'rejected'` and `rejection_reason` populated), not silently discarded, per `DATABASE.md` §5.3 — this lets the frontend show a specific reason and lets the user re-upload without losing the audit trail of the failed attempt.
+**Business Rules:** A photo that fails content sanity or photo guidelines is **not** persisted — no object is written to storage and no `uploaded_images` row is created. The API returns `422` with the rejection message and per-item guideline outcomes in `errors` so the frontend can still render the checklist. Only photos that pass every check are stored and returned as `201` with `validation_status = 'valid'` (client-directed 2026-08-04; supersedes the earlier "rejected rows are still stored" rule).
 
 ---
 
@@ -464,7 +608,7 @@ Once validation completes (synchronously or as a fast background step, per `ARCH
 
 **Purpose:** Starts the CV + AI pipeline for a specific questionnaire response and uploaded image, producing a `facial_analyses` record (`ARCHITECTURE.md` §4.5, §4.6).
 
-**Authentication Required:** Yes (guest-compatible).
+**Authentication Required:** Yes (see §4 — no longer guest-compatible; a signed-in account is required).
 
 **Request Headers:** `Content-Type: application/json`.
 
@@ -582,7 +726,7 @@ Once validation completes (synchronously or as a fast background step, per `ARCH
 
 **Purpose:** Creates a Stripe Checkout Session to gate access to a completed analysis (`ARCHITECTURE.md` §4.7).
 
-**Authentication Required:** Yes (guest-compatible).
+**Authentication Required:** Yes (see §4 — no longer guest-compatible; a signed-in account is required).
 
 **Request Body:**
 
@@ -1021,8 +1165,11 @@ sequenceDiagram
 
 ## 14. API Security
 
-- **Authentication** — required on nearly every endpoint; exact mechanism unresolved (§4, §16).
+- **Authentication** — required on every endpoint except `GET /questionnaire`, `POST /auth/signup`, `POST /auth/signin`, and the Stripe webhook (§4, resolved). Session-cookie, account-based; no guest-compatible endpoints remain.
+- **CSRF** — state-changing endpoints require an `X-CSRF-Token` alongside the `SameSite=lax` session cookie, now that authentication is a real credentialed session (§5).
+- **Password storage** — `users.password_hash` is a salted hash only; never returned by any endpoint, never logged (§8.0.1).
 - **Authorization** — every resource fetch re-verifies `user_id` ownership server-side; no endpoint trusts a client-supplied user identifier in the body, only the authenticated identity from the request context, per `ARCHITECTURE.md` §9.
+- **Storage object authorization** — image/PDF retrieval is always brokered through an authorized endpoint that re-checks `user_id` ownership; a storage object key alone is never sufficient to retrieve another user's file.
 - **Input Validation** — all questionnaire and upload validation happens server-side, never client-side only, per `ARCHITECTURE.md` §9 ("Questionnaire answers and uploaded files are validated server-side, not merely client-side").
 - **File Upload Validation** — type, size, and basic content checks are enforced at the API boundary before a file reaches the CV module, per `ARCHITECTURE.md` §9 and §10.
 - **Ownership Validation** — enforced uniformly across `questionnaire_responses`, `uploaded_images`, `facial_analyses`, `payments`, and `report_files` — every one of these resources carries a traceable path back to `user_id` (`DATABASE.md` §10), and every corresponding endpoint checks it.
@@ -1045,7 +1192,7 @@ sequenceDiagram
 
 Only genuine, unresolved API-level questions are listed here — consistent with the Open Questions sections already maintained in `ARCHITECTURE.md` §15 and `DATABASE.md` §13. None are answered by assumption above.
 
-1. **Authentication strategy** — password/magic-link/anonymous-session-upgrade is unresolved; this affects the header/cookie scheme for every authenticated endpoint (§4).
+1. ~~**Authentication strategy** — password/magic-link/anonymous-session-upgrade is unresolved; this affects the header/cookie scheme for every authenticated endpoint (§4).~~ **Resolved:** session-cookie, account-based (email + password) authentication — see §4, §8.0.1–8.0.4.
 2. **Maximum upload size and accepted image formats** — no numeric limit or format allowlist is specified in any source document (§8.4, §9).
 3. **Rate limiting policy** — `ARCHITECTURE.md` §9 confirms rate limiting exists on the LLM and checkout paths, but no threshold (requests per minute/hour, per-user vs. per-IP) is specified.
 4. **Request timeout for the analysis pipeline** — no maximum wait time is defined for how long a client should poll `GET /api/v1/analysis/{id}` before the system itself treats a `processing` analysis as stuck/failed.

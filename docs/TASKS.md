@@ -37,7 +37,7 @@ These are restated from `ARCHITECTURE.md` §15, `DATABASE.md` §13, and `API_SPE
 
 | # | Open Item | Blocks | Checkpoint Task |
 |---|---|---|---|
-| 1 | Authentication mechanism unresolved (guest-compatible session vs. account-based) | User Module, all ownership-scoped endpoints | TASK-5.1 |
+| 1 | ~~Authentication mechanism unresolved (guest-compatible session vs. account-based)~~ — **Resolved:** account-based, session-cookie authentication is required before the questionnaire, upload, analysis, checkout, dashboard, and report steps (`BRD.md` §9/§11, `ARCHITECTURE.md` §4.2a/§9). Phase 5 below has been rewritten against this decision; the current `backend/app/modules/user/` implementation still reflects the superseded anonymous-session default and needs rebuilding. | User Module, all ownership-scoped endpoints | Superseded — see Phase 5 |
 | 2 | Local open-source LLM feasibility on Replit hosting tier unvalidated | AI Layer integration, deployment sizing | TASK-8.6, TASK-13.3 |
 | 3 | File storage backend (Replit-native vs. external object store) unresolved | Upload Module, Report Module | TASK-3.4, TASK-7.1 |
 | 4 | Image retention/consent policy unresolved | Upload Module, deletion behavior | TASK-7.2 (flag only, no deletion logic built) |
@@ -866,67 +866,190 @@ A phase may not be marked complete, and the next phase may not start against its
 
 ---
 
-## 12. Phase 5 — User Module
+### TASK-4.8 — Auth-Gated Route Wrapper
 
-**Goal:** A minimal identity anchor sufficient for every other module to scope data by `user_id`, matching the guest-compatible design in `DATABASE.md` §5.1 and `API_SPEC.md` §4.
-
-### TASK-5.1 — Resolve & Implement Session/Identity Strategy 🔴 CHECKPOINT
-
-- **Module:** User Module
-- **Description:** This is the checkpoint task for **Open Item #1**. Before writing `get_current_user`, the tech lead must confirm with the client (or default to) one of: (a) fully anonymous session-cookie identity with optional later email capture, or (b) a lightweight email-based login. `DATABASE.md`/`API_SPEC.md` both explicitly design for guest-compatibility, so absent client input the recommended default is (a), since it is the only option requiring zero additional client-confirmed scope. Once decided, implement `get_current_user` using the primitives from TASK-3.7.
-- **Dependencies:** TASK-3.7, TASK-2.3
+- **Module:** Frontend Foundation
+- **Description:** A route guard used by `/questionnaire`, `/upload`, `/analysis/[id]`, `/dashboard`, and `/reports/[id]` that redirects a signed-out visitor to Sign In/Sign Up instead of rendering the page, per the confirmed authentication/ownership invariant (`ARCHITECTURE.md` §9, `BRD.md` §9/§11). Depends on `useSession` (TASK-4.4) reflecting real signed-in/signed-out state once Phase 5 rebuilds it.
+- **Dependencies:** TASK-4.4, TASK-4.1
 - **Files to Create:**
-  - `backend/app/modules/user/dependencies.py` (`get_current_user`)
-  - `backend/app/modules/user/service.py` (session bootstrap — create-or-fetch a `users` row)
-  - `backend/app/modules/user/repository.py`
+  - `frontend/src/components/layout/RequireAuth.tsx`
 - **Files to Modify:** None
 - **Acceptance Criteria:**
-  - [ ] Decision recorded explicitly in the PR description (which option, and why).
-  - [ ] `get_current_user` returns a valid `users.id` for both first-time (session bootstrap) and returning requests.
-  - [ ] Every subsequent module's ownership checks (`ARCHITECTURE.md` §9) depend on this dependency, not a bespoke per-module check.
-- **Testing Requirements:** Unit tests — first-visit bootstrap creates a user row; returning visit resolves the same row; tampered session rejected.
-- **Estimated Complexity:** Medium
-- **Estimated Effort:** 1–2 days
-- **Priority:** High
-- **Deliverables:** Working `get_current_user` dependency, used by every ownership-scoped router from Phase 6 onward.
-- **Notes on Open Items:** 🔴 Open Item #1 — this task is the resolution checkpoint. Do not proceed to Phase 6 without this being merged and explicitly decided.
-
----
-
-### TASK-5.2 — User Schemas & `last_seen_at` Update Logic
-
-- **Module:** User Module
-- **Description:** Pydantic schemas for the (currently minimal) user resource, plus logic to update `last_seen_at` on each authenticated request without adding write overhead to every single call (e.g., debounced update).
-- **Dependencies:** TASK-5.1
-- **Files to Create:**
-  - `backend/app/modules/user/schemas.py`
-- **Files to Modify:** `backend/app/modules/user/service.py`
-- **Acceptance Criteria:**
-  - [ ] `last_seen_at` updates at most once per a reasonable time window per user (avoids a write per request).
-- **Testing Requirements:** Unit test — repeated calls within the debounce window do not trigger repeated writes.
+  - [ ] A signed-out visitor navigating directly to any gated route is redirected to Sign In/Sign Up, never shown the underlying page or triggers a data fetch against it.
+  - [ ] A signed-in visitor passes through unaffected.
+- **Testing Requirements:** Unit tests — signed-out redirect, signed-in passthrough.
 - **Estimated Complexity:** Small
 - **Estimated Effort:** 2–4 hours
-- **Priority:** Low
-- **Deliverables:** Lightweight user activity tracking.
+- **Priority:** High
+- **Deliverables:** Reusable guard wired into every gated route in Phase 5's frontend work (TASK-5.6).
 
 ---
 
-### TASK-5.3 — Frontend Session Bootstrap
+### TASK-4.9 — Redirect-Intent Utility
+
+- **Module:** Frontend Foundation
+- **Description:** A small utility that records the page a signed-out visitor was trying to reach before being sent to Sign In/Sign Up, and returns there on success — but **only** ever resolves to a small, hardcoded allow-list of internal paths (`/questionnaire`, `/dashboard`, `/upload`, `/analysis/*`, `/reports/*`), never an arbitrary client-supplied URL, to prevent an open-redirect vulnerability. Implements the navigation invariant confirmed in `ARCHITECTURE.md` §9: "Start My Analysis" while signed out → auth → questionnaire; direct Sign In/Sign Up from the nav → auth → dashboard.
+- **Dependencies:** TASK-4.1
+- **Files to Create:**
+  - `frontend/src/hooks/useRedirectIntent.ts`
+- **Files to Modify:** None
+- **Acceptance Criteria:**
+  - [ ] A non-allow-listed or externally-supplied redirect target is rejected and falls back to the dashboard, never followed.
+  - [ ] "Start My Analysis" while signed out → Sign In/Sign Up → success → Questionnaire.
+  - [ ] Direct Sign In/Sign Up from the landing-page nav (no prior intent recorded) → success → Dashboard.
+- **Testing Requirements:** Unit tests covering the allow-list check and both navigation scenarios above.
+- **Estimated Complexity:** Small
+- **Estimated Effort:** 2–4 hours
+- **Priority:** High
+- **Deliverables:** Redirect-intent primitive consumed by the Sign In/Sign Up pages built in TASK-5.6.
+
+---
+
+## 12. Phase 5 — User Module (Authentication)
+
+**Goal:** Account-based authentication — sign up, sign in, sign out — gating every downstream module's ownership-scoped endpoints, per the confirmed requirement in `BRD.md` §9/§11 and `ARCHITECTURE.md` §4.2a/§9. **This supersedes the guest-compatible design this phase previously implemented against** (`DATABASE.md` §5.1, `API_SPEC.md` §4 prior to their resolution).
+
+### TASK-5.1 — Confirm Account-Based Authentication Scope 🔴 CHECKPOINT (Resolved)
 
 - **Module:** User Module
-- **Description:** On first app load, the frontend establishes a session (calls whatever bootstrap mechanism TASK-5.1 implements — e.g., a session cookie set automatically on first authenticated call) and exposes the resolved identity via `useSession` (TASK-4.4).
-- **Dependencies:** TASK-5.1, TASK-4.4
-- **Files to Create:** None
+- **Description:** This was the checkpoint task for **Open Item #1**. The decision is now made: account-based, session-cookie authentication (email + password) is required before the questionnaire, upload, analysis, checkout, dashboard, and report steps — not the anonymous session this phase previously specified. This task is retained as a record of the decision and as the point where any team picking this phase back up should re-confirm nothing has changed before continuing into TASK-5.2 onward.
+- **Dependencies:** TASK-3.7, TASK-2.3
+- **Files to Create:** None (decision record only — see PR description).
+- **Files to Modify:** None
+- **Acceptance Criteria:**
+  - [ ] Decision recorded explicitly in the PR description: account-based, session-cookie authentication, per `BRD.md` §9/§11.
+  - [ ] Confirmed this has not been re-opened or altered by a newer client decision before proceeding.
+- **Testing Requirements:** None (decision record).
+- **Estimated Complexity:** Small
+- **Estimated Effort:** 1–2 hours
+- **Priority:** High
+- **Deliverables:** Recorded, unambiguous decision that every subsequent Phase 5 task builds against.
+- **Notes on Open Items:** 🔴 Open Item #1 — resolved. Do not re-litigate this decision mid-implementation; if the requirement changes again, that's a new BRD/PRD revision, not a code-time judgment call.
+
+---
+
+### TASK-5.2 — `users` Table Migration: Password & Required-Email Columns
+
+- **Module:** User Module
+- **Description:** Alembic migration adding `password_hash` (`TEXT`, not null) to `users` and changing `email` from nullable-unique to not-null-unique, per `DATABASE.md` §5.1. This is a breaking schema change relative to the current anonymous-session implementation — any existing rows without an email/password cannot be migrated automatically and should be handled per the project's dev-data policy (drop and reseed dev/test data; this is not a production concern since no account-based rows exist yet).
+- **Dependencies:** TASK-5.1, TASK-2.3
+- **Files to Create:**
+  - `backend/alembic/versions/<new>_add_password_hash_and_require_email.py`
+- **Files to Modify:**
+  - `backend/app/db/models/user.py`
+- **Acceptance Criteria:**
+  - [ ] `password_hash` is not-null on `users`.
+  - [ ] `email` is not-null and unique on `users`.
+  - [ ] Migration is reversible (`downgrade()` restores the prior nullable shape).
+- **Testing Requirements:** Migration up/down test; model-level test that a `User` cannot be constructed without both fields.
+- **Estimated Complexity:** Small
+- **Estimated Effort:** 2–4 hours
+- **Priority:** High
+- **Deliverables:** Schema ready for real account rows.
+
+---
+
+### TASK-5.3 — `get_current_user` Session Verification Dependency
+
+- **Module:** User Module
+- **Description:** Rewrite of the existing `get_current_user` (`backend/app/modules/user/dependencies.py`) to remove the anonymous-bootstrap branch entirely. A request with no valid session credential (cookie or bearer token) is rejected with `401` — it is never transparently issued a new identity. A present-but-invalid credential (malformed, expired, tampered, or no longer resolving to an existing user) is also rejected with `401`, matching the existing invalid-credential handling this dependency already has. Every subsequent module's ownership checks (`ARCHITECTURE.md` §9) continue to depend on this one dependency, not a bespoke per-module check — no call sites elsewhere need to change, only this function's internal behavior on a missing credential.
+- **Dependencies:** TASK-5.2, TASK-3.7
+- **Files to Modify:**
+  - `backend/app/modules/user/dependencies.py`
+- **Acceptance Criteria:**
+  - [ ] No credential → `401`, never a bootstrapped user.
+  - [ ] Invalid/expired/tampered credential → `401`.
+  - [ ] Valid credential → resolves the correct `users.id`.
+- **Testing Requirements:** Unit tests — missing credential rejected; tampered/expired credential rejected; valid session resolves the correct user. Update the existing bootstrap-focused tests in `backend/tests/modules/user/` to match (they currently assert the opposite behavior).
+- **Estimated Complexity:** Small
+- **Estimated Effort:** 2–4 hours
+- **Priority:** High
+- **Deliverables:** `get_current_user` now enforces real authentication; used unchanged by every ownership-scoped router from Phase 6 onward.
+
+---
+
+### TASK-5.4 — Auth Service: Password Hashing, Signup/Signin/Signout Logic
+
+- **Module:** User Module
+- **Description:** Business logic backing the auth endpoints: password hashing/verification (bcrypt or argon2 — pick one and document the choice in the PR, per `DATABASE.md` §5.1), account creation, credential verification, and session issuance/invalidation, built on the session primitives already in `backend/app/core/security.py` (TASK-3.7).
+- **Dependencies:** TASK-5.3
+- **Files to Create:**
+  - `backend/app/modules/user/schemas.py` (`SignupRequest`, `SigninRequest`, `UserResponse`)
+- **Files to Modify:**
+  - `backend/app/modules/user/service.py`
+  - `backend/app/modules/user/repository.py`
+- **Acceptance Criteria:**
+  - [ ] Password is hashed before persistence; plaintext is never stored, logged, or returned.
+  - [ ] Duplicate-email signup fails cleanly with no partial account creation.
+  - [ ] Sign-in against correct/incorrect credentials returns an identical response shape either way (account-enumeration prevention).
+- **Testing Requirements:** Unit tests per `TESTING_PLAN.md` §4.1 — hashing/verification round-trip, duplicate-email handling, correct/incorrect credential paths.
+- **Estimated Complexity:** Medium
+- **Estimated Effort:** 4–8 hours
+- **Priority:** High
+- **Deliverables:** Auth service ready for the router in TASK-5.5.
+
+---
+
+### TASK-5.5 — Auth Endpoints (`/auth/signup`, `/signin`, `/signout`, `/me`)
+
+- **Module:** User Module
+- **Description:** `POST /api/v1/auth/signup`, `POST /api/v1/auth/signin`, `POST /api/v1/auth/signout`, `GET /api/v1/auth/me`, per `API_SPEC.md` §8.0.1–8.0.4.
+- **Dependencies:** TASK-5.4
+- **Files to Create:**
+  - `backend/app/modules/user/router.py`
+- **Files to Modify:**
+  - `backend/app/main.py` (mount the new router — no user/auth router is currently mounted)
+- **Acceptance Criteria:**
+  - [ ] All four endpoints match `API_SPEC.md` §8.0.1–8.0.4 request/response shape and status codes exactly.
+  - [ ] `signup`/`signin` set the session cookie; `signout` clears it.
+- **Testing Requirements:** API tests per `API_SPEC.md` §8.0.1–8.0.4 — success paths, duplicate email `409`, invalid credentials `401` (identical response), missing session on `/me`/`signout` → `401`.
+- **Estimated Complexity:** Medium
+- **Estimated Effort:** 4–8 hours
+- **Priority:** High
+- **Deliverables:** Working, mounted auth API.
+
+---
+
+### TASK-5.6 — Frontend Auth Pages & Navigation Update
+
+- **Module:** User Module
+- **Description:** `/signin` and `/signup` pages; rewrite of `useSession` (TASK-4.4) to reflect real signed-in/signed-out state via `GET /auth/me` instead of transparently bootstrapping; update `Header.tsx`'s nav to show How It Works / Sign In / Sign Up (no Pricing entry, per `BRD.md` §9); wire `RequireAuth` (TASK-4.8) onto `/questionnaire`, `/upload`, `/analysis/[id]`, `/dashboard`, `/reports/[id]`; wire `useRedirectIntent` (TASK-4.9) into both pages so the two confirmed navigation flows behave correctly.
+- **Dependencies:** TASK-5.5, TASK-4.8, TASK-4.9
+- **Files to Create:**
+  - `frontend/src/app/signin/page.tsx`
+  - `frontend/src/app/signup/page.tsx`
 - **Files to Modify:**
   - `frontend/src/hooks/useSession.ts`
-  - `frontend/src/app/layout.tsx`
+  - `frontend/src/components/layout/Header.tsx`
+  - `frontend/src/app/questionnaire/page.tsx`, `frontend/src/app/upload/page.tsx`, `frontend/src/app/analysis/[id]/page.tsx`, `frontend/src/app/dashboard/page.tsx`, `frontend/src/app/reports/[id]/page.tsx` (wrap with `RequireAuth`)
 - **Acceptance Criteria:**
-  - [ ] A fresh browser session results in a working identity without any explicit sign-up step, per the guest-compatible design.
-- **Testing Requirements:** Manual — clear cookies, reload, confirm subsequent API calls succeed.
-- **Estimated Complexity:** Small
-- **Estimated Effort:** 2–4 hours
+  - [ ] Signed-out "Start My Analysis" → Sign In/Sign Up → success → Questionnaire.
+  - [ ] Signed-out direct Sign In/Sign Up from the nav → success → Dashboard.
+  - [ ] "Start New Analysis" from the Dashboard → Questionnaire.
+- **Testing Requirements:** Component tests for both auth pages; integration test covering both navigation flows above.
+- **Estimated Complexity:** Large
+- **Estimated Effort:** 1–2 days
 - **Priority:** High
-- **Deliverables:** Transparent session bootstrap on first visit.
+- **Deliverables:** Full frontend auth flow, matching the confirmed navigation invariant.
+
+---
+
+### TASK-5.7 — Cross-Cutting Ownership Enforcement Test Suite
+
+- **Module:** User Module
+- **Description:** A dedicated test suite parametrized over every ID-scoped endpoint (questionnaire responses, images, analyses, payments, reports) asserting that a signed-in User A can never read or write User B's resource, and that every one of those endpoints now correctly rejects an unauthenticated request with `401` instead of silently bootstrapping a guest identity. This is the regression guard referenced by `TESTING_PLAN.md` §8's risk assessment for cross-user ownership.
+- **Dependencies:** TASK-5.3, all Phase 6–11 ownership-scoped endpoints (this suite is written incrementally as each module lands, then finalized once Phase 11 is complete)
+- **Files to Create:**
+  - `backend/tests/security/test_cross_user_ownership.py`
+- **Files to Modify:** None
+- **Acceptance Criteria:**
+  - [ ] Every ID-scoped endpoint is covered by a parametrized case, with a meta-test asserting the parametrization list is exhaustive against the actual route table (so a new endpoint without a case fails the build).
+  - [ ] No endpoint returns another user's data under any tested condition.
+- **Testing Requirements:** Security.
+- **Estimated Complexity:** Medium
+- **Estimated Effort:** 4–8 hours (initial), extended incrementally per module
+- **Priority:** High
+- **Deliverables:** The suite `TESTING_PLAN.md` §8 and `docs/CLAUDE_v1.md` §14 both assume exists.
 
 ---
 
@@ -1033,7 +1156,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Questionnaire Module
 - **Description:** Wire the router, service, and repository together per `API_SPEC.md` §8.2.
-- **Dependencies:** TASK-6.3, TASK-6.5, TASK-5.1
+- **Dependencies:** TASK-6.3, TASK-6.5, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/questionnaire/router.py`
 - **Acceptance Criteria:**
@@ -1053,7 +1176,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Questionnaire Module
 - **Description:** Retrieve a previously saved response set with ownership enforcement, per `API_SPEC.md` §8.3.
-- **Dependencies:** TASK-6.4, TASK-5.1
+- **Dependencies:** TASK-6.4, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/questionnaire/router.py`
 - **Acceptance Criteria:**
@@ -1211,7 +1334,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Image Upload Module
 - **Description:** Wire the multipart upload endpoint per `API_SPEC.md` §8.4.
-- **Dependencies:** TASK-7.5, TASK-7.3, TASK-5.1
+- **Dependencies:** TASK-7.5, TASK-7.3, TASK-5.3
 - **Files to Create:**
   - `backend/app/modules/upload/router.py`
 - **Files to Modify:** `backend/app/main.py`
@@ -1230,7 +1353,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Image Upload Module
 - **Description:** Check validation status of a previously uploaded image, per `API_SPEC.md` §8.5.
-- **Dependencies:** TASK-7.4, TASK-5.1
+- **Dependencies:** TASK-7.4, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/upload/router.py`
 - **Acceptance Criteria:**
@@ -1461,7 +1584,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Analysis Module
 - **Description:** Wire the analysis-creation endpoint per `API_SPEC.md` §8.6, including the input-state validation rules (questionnaire must be completed, image must be `valid`).
-- **Dependencies:** TASK-8.9, TASK-5.1
+- **Dependencies:** TASK-8.9, TASK-5.3
 - **Files to Create:**
   - `backend/app/modules/analysis/router.py`
 - **Files to Modify:** `backend/app/main.py`
@@ -1482,7 +1605,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Analysis Module
 - **Description:** Status-polling endpoint returning `pending`/`processing`/`completed`(with preview)/`failed`, per `API_SPEC.md` §8.7. Never returns full `measurements`/`analysis_content` — that is exclusively gated behind Report endpoints (Phase 10).
-- **Dependencies:** TASK-8.1, TASK-5.1
+- **Dependencies:** TASK-8.1, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/analysis/router.py`
 - **Acceptance Criteria:**
@@ -1599,7 +1722,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Payment Module
 - **Description:** Create a Checkout Session for a completed analysis, per `API_SPEC.md` §8.8, including the validation that the analysis is `completed` and has no existing `succeeded` payment.
-- **Dependencies:** TASK-9.1, TASK-9.2, TASK-8.1, TASK-3.8 (rate limiting), TASK-5.1
+- **Dependencies:** TASK-9.1, TASK-9.2, TASK-8.1, TASK-3.8 (rate limiting), TASK-5.3
 - **Files to Create:**
   - `backend/app/modules/payment/service.py`
   - `backend/app/modules/payment/schemas.py`
@@ -1660,7 +1783,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Payment Module
 - **Description:** Read-only payment-status polling endpoint for the post-checkout-redirect UX, per `API_SPEC.md` §8.10. Reflects DB state only — never calls Stripe live.
-- **Dependencies:** TASK-9.1, TASK-5.1
+- **Dependencies:** TASK-9.1, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/payment/router.py`
 - **Acceptance Criteria:**
@@ -1817,7 +1940,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Report Module
 - **Description:** Dashboard listing endpoint per `API_SPEC.md` §8.11, scoped strictly to the caller's own `facial_analyses` rows, paginated.
-- **Dependencies:** TASK-8.1, TASK-5.1
+- **Dependencies:** TASK-8.1, TASK-5.3
 - **Files to Create:**
   - `backend/app/modules/report/schemas.py`
   - `backend/app/modules/report/router.py`
@@ -1838,7 +1961,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Report Module
 - **Description:** Retrieve full report content when unlocked, or a locked-state `200` response otherwise, per `API_SPEC.md` §8.12 — the primary enforcement point for the payment gate at the API layer.
-- **Dependencies:** TASK-8.1, TASK-5.1
+- **Dependencies:** TASK-8.1, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/report/router.py`
 - **Acceptance Criteria:**
@@ -1856,7 +1979,7 @@ A phase may not be marked complete, and the next phase may not start against its
 
 - **Module:** Report Module
 - **Description:** Return the branded PDF (binary or signed URL, per TASK-3.4's storage abstraction) per `API_SPEC.md` §8.13, generating on demand via TASK-10.4 if needed.
-- **Dependencies:** TASK-10.4, TASK-5.1
+- **Dependencies:** TASK-10.4, TASK-5.3
 - **Files to Create:** None
 - **Files to Modify:** `backend/app/modules/report/router.py`
 - **Acceptance Criteria:**
@@ -2140,6 +2263,25 @@ A phase may not be marked complete, and the next phase may not start against its
 - **Estimated Effort:** 1–2 days
 - **Priority:** High
 - **Deliverables:** Documented security test pass with findings resolved or explicitly ticketed.
+
+---
+
+### TASK-12.6a — E2E Navigation & Cross-User Ownership Scenario Suite
+
+- **Module:** Testing
+- **Description:** End-to-end coverage of every confirmed navigation and ownership scenario from `TESTING_PLAN.md` §4.1a: new-user full happy path, existing-user full happy path, direct sign-in (nav → dashboard, never dropped into a new analysis), direct sign-up, dashboard with existing reports, dashboard with no reports (empty state → Start New Analysis), and cross-user ownership (User A cannot reach User B's report/analysis/image/questionnaire response via direct URL). Serves as a release gate, not just a coverage exercise — per `TESTING_PLAN.md` §8's risk table, this suite plus TASK-5.7's unit-level ownership suite together are what keep "a missed ownership check on a new endpoint" from a Low-likelihood risk to a caught one.
+- **Dependencies:** TASK-5.6, TASK-5.7, TASK-11.2
+- **Files to Create:**
+  - `backend/tests/integration/test_navigation_and_ownership_e2e.py` (or the project's existing E2E harness, if a browser-driven one exists by this point)
+- **Files to Modify:** None
+- **Acceptance Criteria:**
+  - [ ] All seven scenarios named above pass.
+  - [ ] A signed-out visitor navigating directly to any gated route is redirected to Sign In/Sign Up, never shown the underlying page or data.
+- **Testing Requirements:** E2E.
+- **Estimated Complexity:** Medium
+- **Estimated Effort:** 4–8 hours
+- **Priority:** High
+- **Deliverables:** The scenario suite `TESTING_PLAN.md` §4.1a and §8 assume exists, run as a release gate alongside TASK-12.6.
 
 ---
 
@@ -2451,9 +2593,15 @@ Use this table to seed a Kanban/Scrum board. Sort/filter by Module, Priority, or
 | TASK-4.5 | Theming / Design Tokens | Frontend Foundation | Medium | Small | 4–8 hours |
 | TASK-4.6 | Layout Components | Frontend Foundation | Medium | Small | 2–4 hours |
 | TASK-4.7 | Loading & Error State Components | Frontend Foundation | High | Small | 4–8 hours |
-| TASK-5.1 | Resolve & Implement Session/Identity Strategy 🔴 | User Module | High | Medium | 1–2 days |
-| TASK-5.2 | User Schemas & `last_seen_at` Update Logic | User Module | Low | Small | 2–4 hours |
-| TASK-5.3 | Frontend Session Bootstrap | User Module | High | Small | 2–4 hours |
+| TASK-4.8 | Auth-Gated Route Wrapper | Frontend Foundation | High | Small | 2–4 hours |
+| TASK-4.9 | Redirect-Intent Utility | Frontend Foundation | High | Small | 2–4 hours |
+| TASK-5.1 | Confirm Account-Based Authentication Scope 🔴 (Resolved) | User Module | High | Small | 1–2 hours |
+| TASK-5.2 | `users` Table Migration: Password & Required-Email Columns | User Module | High | Small | 2–4 hours |
+| TASK-5.3 | `get_current_user` Session Verification Dependency | User Module | High | Small | 2–4 hours |
+| TASK-5.4 | Auth Service: Password Hashing, Signup/Signin/Signout Logic | User Module | High | Medium | 4–8 hours |
+| TASK-5.5 | Auth Endpoints (`/auth/signup`, `/signin`, `/signout`, `/me`) | User Module | High | Medium | 4–8 hours |
+| TASK-5.6 | Frontend Auth Pages & Navigation Update | User Module | High | Large | 1–2 days |
+| TASK-5.7 | Cross-Cutting Ownership Enforcement Test Suite | User Module | High | Medium | 4–8 hours |
 | TASK-6.1 | Questionnaire Definition (Application Configuration) | Questionnaire Module | High | Medium | 4–8 hours |
 | TASK-6.2 | `GET /api/v1/questionnaire` Endpoint | Questionnaire Module | High | Small | 2–4 hours |
 | TASK-6.3 | Questionnaire Response Schemas | Questionnaire Module | High | Small | 2–4 hours |
@@ -2516,6 +2664,7 @@ Use this table to seed a Kanban/Scrum board. Sort/filter by Module, Priority, or
 | TASK-12.4 | AI Pipeline Test Suite (Cross-Cutting) | Testing | High | Large | 1–2 days |
 | TASK-12.5 | Payment Test Suite (Cross-Cutting) | Testing | High | Medium | 4–8 hours |
 | TASK-12.6 | Security Test Pass | Testing | High | Large | 1–2 days |
+| TASK-12.6a | E2E Navigation & Cross-User Ownership Scenario Suite | Testing | High | Medium | 4–8 hours |
 | TASK-12.7 | Performance Test Pass | Testing | Medium | Medium | 1–2 days |
 | TASK-12.8 | Manual QA Pass & Sign-Off Checklist | Testing | High | Large | 1–2 days |
 | TASK-13.1 | Finalize Environment Variables & Confirm Open Items 🔴 | Deployment | High | Medium | 4–8 hours |
@@ -2531,8 +2680,8 @@ Use this table to seed a Kanban/Scrum board. Sort/filter by Module, Priority, or
 | TASK-14.5 | Deployment Notes (Including Pending Client Confirmations) | Documentation | High | Small | 2–4 hours |
 | TASK-14.6 | Architecture Decision Records (ADRs) | Documentation | Medium | Medium | 1–2 days |
 
-**Total tasks:** 113 across 14 phases.
-**🔴 Checkpoint tasks (require an explicit human decision before/during implementation):** TASK-5.1, TASK-8.6, TASK-13.1, TASK-13.3.
+**Total tasks:** 120 across 14 phases (revised from 113 — added TASK-4.8, TASK-4.9, TASK-5.4–5.7, and TASK-12.6a for the confirmed account-based authentication requirement; TASK-5.1–5.3 rewritten in place).
+**🔴 Checkpoint tasks (require an explicit human decision before/during implementation):** TASK-8.6, TASK-13.1, TASK-13.3. (TASK-5.1 was a fourth checkpoint; it is now resolved — see Phase 5.)
 
 ---
 
@@ -2541,4 +2690,4 @@ Use this table to seed a Kanban/Scrum board. Sort/filter by Module, Priority, or
 - This roadmap is derived exclusively from `PROJECT_OVERVIEW.md`, `REQUIREMENT_ENGINEERING.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_SPEC.md`, and the client discussion transcript. No endpoint, table, module boundary, or business rule was introduced beyond what those documents already establish.
 - Every Open Item carried forward from those documents (Section 2) is either implemented against its documented guest-compatible/default behavior, or scheduled as an explicit checkpoint task — never silently assumed.
 - `CODING_STANDARDS.md` was referenced as an available input but does not exist among the project's finalized documents (see §0). Supply it before Phase 3 for full conformance, or confirm its absence is intentional.
-- Recommended immediate next step: complete Phase 1 and TASK-5.1 (the authentication checkpoint) before assigning any downstream module work, since nearly every subsequent endpoint depends on `get_current_user`.
+- Recommended immediate next step: complete Phase 1, then build Phase 5 (TASK-5.1 through TASK-5.7) — account-based authentication — before assigning any downstream module work, since nearly every subsequent endpoint depends on `get_current_user` (TASK-5.3). Phase 5 as currently implemented in the codebase reflects the superseded anonymous-session design and needs to be rebuilt against the confirmed requirement in `BRD.md` §9/§11; see `docs/CLAUDE_v1.md` §14 and §19 item 1.

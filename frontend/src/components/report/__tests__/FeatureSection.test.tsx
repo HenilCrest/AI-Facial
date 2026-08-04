@@ -63,11 +63,11 @@ it("renders the score when present", () => {
 });
 
 it("does not render a score element when absent", () => {
-  const { container } = render(
+  render(
     <FeatureSection reportId="analysis-1" featureKey="jaw" name="Jaw" content={{ summary: "x" }} />,
   );
 
-  expect(container.querySelector(".feature-section__score")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Jaw" }).nextElementSibling).toBeNull();
 });
 
 it("renders recommendations as a list whether given a string or an array", () => {

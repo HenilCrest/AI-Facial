@@ -147,7 +147,10 @@ class TestListReports:
         response = client.get("/api/v1/reports")
 
         assert response.status_code == 200
-        assert response.json()["data"]["total"] == 2
+        body = response.json()
+        assert body["data"]["total"] == 2
+        assert body["data"]["unlocked_count"] == 1
+        assert body["data"]["locked_count"] == 1
 
     def test_empty_list_for_a_new_user(self, client: TestClient, db_session: Session) -> None:
         _authenticate_as_new_user(client, db_session)
@@ -459,13 +462,14 @@ class TestGetReportFeaturePhoto:
 
 
 class TestBuildEnrichmentClient:
-    """`_build_enrichment_client`: the self-hosted Ollama runtime, or `None`
-    when it isn't configured (Gemini removed 2026-07-30)."""
+    """`_build_enrichment_client`: Ollama only when enrichment is opted in
+    and the runtime is configured (Gemini removed 2026-07-30)."""
 
-    def test_ollama_client_when_runtime_configured(self) -> None:
+    def test_ollama_client_when_enabled_and_runtime_configured(self) -> None:
         settings = Settings(
             database_url="unused",
             session_secret="unused",
+            report_enrichment_enabled=True,
             llm_runtime_url="http://localhost:11434",
         )
 
@@ -473,13 +477,120 @@ class TestBuildEnrichmentClient:
 
         assert isinstance(client, LLMClient)
 
+    def test_none_when_enrichment_disabled_even_if_runtime_configured(
+        self,
+    ) -> None:
+        settings = Settings(
+            database_url="unused",
+            session_secret="unused",
+            report_enrichment_enabled=False,
+            llm_runtime_url="http://localhost:11434",
+        )
+
+        client = _build_enrichment_client(settings)
+
+        assert client is None
+
     def test_none_when_runtime_is_not_configured(self) -> None:
         settings = Settings(
             database_url="unused",
             session_secret="unused",
+            report_enrichment_enabled=True,
             llm_runtime_url=None,
         )
 
         client = _build_enrichment_client(settings)
 
         assert client is None
+
+
+class _SharedTestSession:
+    """Wrap the transactional test session so `prefetch_report_pdf`'s
+    `SessionLocal()` / `close()` / `commit()` don't tear down the fixture."""
+
+    def __init__(self, inner: Session) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+    def close(self) -> None:
+        return None
+
+    def commit(self) -> None:
+        self._inner.flush()
+
+    def rollback(self) -> None:
+        self._inner.flush()
+
+
+class TestPrefetchReportPdf:
+    """`prefetch_report_pdf` creates a pending row and schedules render once."""
+
+    def test_schedules_render_when_no_file_exists(
+        self, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scheduled: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+        def _capture(report_file_id: uuid.UUID, analysis_id: uuid.UUID, _settings: Settings) -> None:
+            scheduled.append((report_file_id, analysis_id))
+
+        monkeypatch.setattr(report_router_module, "_run_render_in_background", _capture)
+        monkeypatch.setattr(
+            report_router_module, "SessionLocal", lambda: _SharedTestSession(db_session)
+        )
+
+        user = User()
+        db_session.add(user)
+        db_session.flush()
+        analysis = _seed_analysis(db_session, user.id, is_unlocked=True)
+
+        settings = Settings(
+            database_url="unused",
+            session_secret=TEST_SECRET,
+            local_storage_root=str(tmp_path),
+            llm_runtime_url=None,
+            report_enrichment_enabled=False,
+        )
+        report_router_module.prefetch_report_pdf(analysis.id, settings)
+
+        assert len(scheduled) == 1
+        assert scheduled[0][1] == analysis.id
+        latest = ReportFileRepository(db_session).get_latest(analysis.id)
+        assert latest is not None
+        assert latest.status == "pending"
+        assert latest.id == scheduled[0][0]
+
+    def test_skips_when_generated_file_already_exists(
+        self, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scheduled: list[object] = []
+        monkeypatch.setattr(
+            report_router_module,
+            "_run_render_in_background",
+            lambda *a, **k: scheduled.append(a),
+        )
+        monkeypatch.setattr(
+            report_router_module, "SessionLocal", lambda: _SharedTestSession(db_session)
+        )
+
+        user = User()
+        db_session.add(user)
+        db_session.flush()
+        analysis = _seed_analysis(db_session, user.id, is_unlocked=True)
+        report_file = ReportFileRepository(db_session).create_pending(analysis.id, "1.1")
+        ReportFileRepository(db_session).mark_generated(
+            report_file, storage_reference="reports/ready.pdf", file_size_bytes=10
+        )
+        db_session.flush()
+
+        settings = Settings(
+            database_url="unused",
+            session_secret=TEST_SECRET,
+            local_storage_root=str(tmp_path),
+            llm_runtime_url=None,
+            report_enrichment_enabled=False,
+        )
+        report_router_module.prefetch_report_pdf(analysis.id, settings)
+
+        assert scheduled == []

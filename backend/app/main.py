@@ -18,6 +18,7 @@ from app.modules.payment.router import router as payment_router
 from app.modules.questionnaire.router import router as questionnaire_router
 from app.modules.report.router import router as report_router
 from app.modules.upload.router import router as upload_router
+from app.modules.user.router import router as auth_router
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -84,6 +85,7 @@ register_exception_handlers(app)
 # Domain module routers (Phases 5-11) attach here, per API_SPEC.md §15's
 # /api/v1 versioning requirement.
 api_v1_router = APIRouter(prefix="/api/v1")
+api_v1_router.include_router(auth_router)
 api_v1_router.include_router(questionnaire_router)
 api_v1_router.include_router(upload_router)
 api_v1_router.include_router(analysis_router)

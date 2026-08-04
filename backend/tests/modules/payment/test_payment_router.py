@@ -342,7 +342,9 @@ class TestGetPaymentStatus:
 
         assert response.status_code == 403
 
-    def test_missing_id_returns_404(self, client: TestClient) -> None:
+    def test_missing_id_returns_404(self, client: TestClient, db_session: Session) -> None:
+        _authenticate_as_new_user(client, db_session)
+
         response = client.get(f"/api/v1/payments/{uuid.uuid4()}")
 
         assert response.status_code == 404

@@ -108,10 +108,12 @@ def run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> No
 
     Scheduled from the payment webhook after a succeeded checkout — not
     from `POST /analysis` — so CV + LLM work only starts once payment is
-    confirmed.
+    confirmed. After a successful completion, also prefetches the PDF
+    (enrichment + render) so Download is ready before the user clicks it.
     """
     print(f"[Pipeline] START analysis_id={analysis_id}", flush=True)
     logger.info("Background pipeline starting for analysis %s", analysis_id)
+    completed = False
     session = SessionLocal()
     try:
         backend = get_storage_backend(settings, settings.r2_images_bucket_name)
@@ -130,12 +132,36 @@ def run_pipeline_in_background(analysis_id: uuid.UUID, settings: Settings) -> No
         service.run_pipeline(analysis_id)
         session.commit()
         print(f"[Pipeline] DONE analysis_id={analysis_id}", flush=True)
+
+        analysis = FacialAnalysisRepository(session).get_by_id(analysis_id)
+        completed = analysis is not None and analysis.status == "completed"
+        if not completed:
+            logger.info(
+                "Analysis %s: skipping PDF prefetch (status=%s).",
+                analysis_id,
+                getattr(analysis, "status", None),
+            )
     except Exception:
         print(f"[Pipeline] CRASH analysis_id={analysis_id}", flush=True)
         logger.exception("Analysis %s: background pipeline task crashed unexpectedly.", analysis_id)
         session.rollback()
     finally:
         session.close()
+
+    # Prefetch outside the pipeline try/except so a PDF failure cannot be
+    # mis-logged as a pipeline crash after analysis_content is already saved.
+    if completed:
+        try:
+            from app.modules.report.router import prefetch_report_pdf
+
+            print(f"[Pipeline] PDF prefetch START analysis_id={analysis_id}", flush=True)
+            prefetch_report_pdf(analysis_id, settings)
+            print(f"[Pipeline] PDF prefetch DONE analysis_id={analysis_id}", flush=True)
+        except Exception:
+            logger.exception(
+                "Analysis %s: PDF prefetch crashed unexpectedly (analysis content is safe).",
+                analysis_id,
+            )
 
 
 @router.post(

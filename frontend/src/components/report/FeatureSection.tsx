@@ -51,11 +51,11 @@ export function FeatureSection({ reportId, featureKey, name, content }: FeatureS
   }, [reportId, featureKey]);
 
   return (
-    <Card className="feature-section">
-      <div className="feature-section__header">
-        <h3>{name}</h3>
+    <Card>
+      <div className="flex items-baseline justify-between gap-md mb-sm max-lg:flex-wrap max-lg:items-start">
+        <h3 className="m-0">{name}</h3>
         {content.score !== undefined && (
-          <span className="feature-section__score">{content.score}</span>
+          <span className="font-semibold text-bloom">{content.score}</span>
         )}
       </div>
 
@@ -64,16 +64,16 @@ export function FeatureSection({ reportId, featureKey, name, content }: FeatureS
         <img
           src={cropUrl}
           alt={`Close-up of your uploaded photo — ${name.toLowerCase()} region`}
-          className="feature-section__crop"
+          className="block w-full max-w-[240px] max-sm:max-w-full h-auto rounded-lg shadow-sm mb-sm bg-mist"
         />
       )}
 
-      {observations && <p className="feature-section__observations">{observations}</p>}
+      {observations && <p className="text-ink">{observations}</p>}
 
       {content.strengths && (
-        <div className="feature-section__group">
-          <h4>Strengths</h4>
-          <ul>
+        <div className="mt-sm">
+          <h4 className="m-0 mb-xs text-sm text-slate">Strengths</h4>
+          <ul className="m-0 pl-lg">
             {asList(content.strengths).map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -82,9 +82,9 @@ export function FeatureSection({ reportId, featureKey, name, content }: FeatureS
       )}
 
       {content.weaknesses && (
-        <div className="feature-section__group">
-          <h4>Areas of Note</h4>
-          <ul>
+        <div className="mt-sm">
+          <h4 className="m-0 mb-xs text-sm text-slate">Areas of Note</h4>
+          <ul className="m-0 pl-lg">
             {asList(content.weaknesses).map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -93,9 +93,9 @@ export function FeatureSection({ reportId, featureKey, name, content }: FeatureS
       )}
 
       {content.recommendations && (
-        <div className="feature-section__group">
-          <h4>Recommendations</h4>
-          <ul>
+        <div className="mt-sm">
+          <h4 className="m-0 mb-xs text-sm text-slate">Recommendations</h4>
+          <ul className="m-0 pl-lg">
             {asList(content.recommendations).map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -104,7 +104,7 @@ export function FeatureSection({ reportId, featureKey, name, content }: FeatureS
       )}
 
       {content.confidence && (
-        <p className="feature-section__confidence">{content.confidence}</p>
+        <p className="mt-sm text-sm text-slate italic">{content.confidence}</p>
       )}
     </Card>
   );

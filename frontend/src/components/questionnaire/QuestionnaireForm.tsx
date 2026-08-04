@@ -134,9 +134,9 @@ export function QuestionnaireForm() {
   }
 
   return (
-    <Card className="questionnaire-form">
+    <Card className="flex flex-col gap-lg w-full">
       {sectionIndex > 0 && (
-        <p className="questionnaire-form__step-label">
+        <p className="text-sm text-slate m-0">
           Section {sectionIndex} of {sectionOrder.length} — {rawQuestion?.section}
         </p>
       )}
@@ -146,9 +146,14 @@ export function QuestionnaireForm() {
         onChange={handleAnswerChange}
       />
       {submitError && <ErrorMessage message={submitError} />}
-      <div className="questionnaire-form__actions">
+      <div className="flex items-center justify-between gap-md max-lg:flex-wrap max-sm:flex-col-reverse max-sm:items-stretch">
         {path.length > 1 ? (
-          <Button variant="ghost" onClick={handleBack} disabled={submitRequest.isLoading}>
+          <Button
+            variant="ghost"
+            className="max-lg:min-w-0 max-sm:w-full"
+            onClick={handleBack}
+            disabled={submitRequest.isLoading}
+          >
             Back
           </Button>
         ) : (
@@ -156,13 +161,14 @@ export function QuestionnaireForm() {
         )}
         {isLastStep ? (
           <Button
+            className="max-sm:w-full"
             onClick={() => void handleSubmit()}
             disabled={!canAdvance || submitRequest.isLoading}
           >
             {submitRequest.isLoading ? "Submitting..." : "Submit"}
           </Button>
         ) : (
-          <Button onClick={handleContinue} disabled={!canAdvance}>
+          <Button className="max-sm:w-full" onClick={handleContinue} disabled={!canAdvance}>
             Continue
           </Button>
         )}

@@ -22,7 +22,7 @@ export interface ReportViewProps {
 export function ReportView({ report }: ReportViewProps) {
   if (!report.is_unlocked || !report.analysis_content) {
     return (
-      <Card className="report-view report-view--locked">
+      <Card className="flex flex-col items-start gap-md">
         <h2>Your report is ready to unlock</h2>
         <p>Complete your payment to view your full facial analysis report.</p>
         <CheckoutButton facialAnalysisId={report.id} />
@@ -33,9 +33,9 @@ export function ReportView({ report }: ReportViewProps) {
   const content = report.analysis_content;
 
   return (
-    <div className="report-view">
+    <div>
       <ReportHero reportId={report.id} unlockedAt={report.unlocked_at} />
-      <div className="report-view__features">
+      <div className="flex flex-col gap-lg">
         {FEATURE_AREAS.map(({ key, name }) => {
           const featureContent = content[key];
           if (!featureContent) return null;
@@ -55,20 +55,14 @@ export function ReportView({ report }: ReportViewProps) {
 }
 
 function formatUnlockedDate(unlockedAt: string): string {
-  return new Date(unlockedAt).toLocaleDateString(undefined, {
+  return new Date(unlockedAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
     day: "numeric",
   });
 }
 
-function ReportHero({
-  reportId,
-  unlockedAt,
-}: {
-  reportId: string;
-  unlockedAt?: string | null;
-}) {
+function ReportHero({ reportId, unlockedAt }: { reportId: string; unlockedAt?: string | null }) {
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -95,20 +89,25 @@ function ReportHero({
   }, [reportId]);
 
   return (
-    <Card className="report-view__hero">
-      <div className="report-view__hero-photo" aria-hidden={photoUrl === null}>
+    <Card className="flex gap-lg items-center mb-lg max-sm:flex-col max-sm:items-start bg-[linear-gradient(135deg,color-mix(in_srgb,var(--color-bloom)_6%,var(--color-canvas)),var(--color-canvas))]">
+      <div
+        className="shrink-0 w-32 h-32 max-sm:w-24 max-sm:h-24 rounded-lg overflow-hidden shadow-sm bg-mist"
+        aria-hidden={photoUrl === null}
+      >
         {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- object URL, not a static/remote asset
-          <img src={photoUrl} alt="Your uploaded photo" />
+          <img src={photoUrl} alt="Your uploaded photo" className="w-full h-full object-cover block" />
         ) : (
-          <div className="report-view__hero-photo-placeholder" />
+          <div className="w-full h-full bg-[linear-gradient(135deg,var(--color-mist),var(--color-canvas))]" />
         )}
       </div>
-      <div className="report-view__hero-body">
-        <span className="eyebrow">Your facial analysis</span>
-        <h2>Here&apos;s what we found</h2>
+      <div className="flex flex-col items-start gap-xs min-w-0">
+        <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate">
+          Your facial analysis
+        </span>
+        <h2 className="m-0 text-xl font-normal tracking-[-0.01em]">Here&apos;s what we found</h2>
         {unlockedAt && (
-          <p className="report-view__hero-meta">{`Unlocked ${formatUnlockedDate(unlockedAt)}`}</p>
+          <p className="m-0 mb-xs text-sm text-slate">{`Unlocked ${formatUnlockedDate(unlockedAt)}`}</p>
         )}
         <DownloadButton facialAnalysisId={reportId} />
       </div>

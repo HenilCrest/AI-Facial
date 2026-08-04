@@ -15,21 +15,26 @@ export function Pagination({ page, pageSize, total, onPageChange }: PaginationPr
   if (totalPages <= 1) return null;
 
   return (
-    <nav className="dashboard-pagination" aria-label="Report list pagination">
+    <nav
+      className="flex items-center justify-center gap-md mt-sm max-sm:flex-wrap max-sm:gap-sm"
+      aria-label="Report list pagination"
+    >
       <Button
         variant="secondary"
         size="sm"
+        className="max-sm:flex-1 max-sm:basis-[120px]"
         onClick={() => onPageChange(page - 1)}
         disabled={page <= 1}
       >
         Previous
       </Button>
-      <span className="dashboard-pagination__status">
+      <span className="text-slate text-sm max-sm:flex-1 max-sm:basis-full max-sm:text-center max-sm:order-first">
         Page {page} of {totalPages}
       </span>
       <Button
         variant="secondary"
         size="sm"
+        className="max-sm:flex-1 max-sm:basis-[120px]"
         onClick={() => onPageChange(page + 1)}
         disabled={page >= totalPages}
       >

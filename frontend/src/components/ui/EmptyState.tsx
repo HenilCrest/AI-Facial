@@ -8,7 +8,7 @@ export interface EmptyStateProps {
 
 export function EmptyState({ message, action }: EmptyStateProps) {
   return (
-    <div className="ui-empty-state">
+    <div className="flex flex-col items-center gap-sm text-center px-md py-xl text-slate">
       <p>{message}</p>
       {action}
     </div>

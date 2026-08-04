@@ -29,10 +29,10 @@ class UploadedImageRepository:
     ) -> UploadedImage:
         """Persist a new uploaded-image row.
 
-        Rejected outcomes are persisted too, never discarded, per
-        `DATABASE.md` §5.3 and `API_SPEC.md` §8.4 Business Rules — this
-        lets the frontend show a specific reason and preserves the
-        audit trail of the failed attempt.
+        Only **valid** uploads reach this method — guideline / sanity
+        failures raise at the service layer without creating a row or
+        writing to storage (client-directed 2026-08-04). `storage_reference`
+        is therefore required for every create call here.
         """
         image = UploadedImage(
             user_id=user_id,

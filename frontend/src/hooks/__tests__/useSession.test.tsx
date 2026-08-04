@@ -1,40 +1,79 @@
-// Tests for the session hook/provider (TASK-12.1 coverage consolidation).
+// Tests for the session hook/provider (TASK-5.6).
 //
-// The session is deliberately opaque client-side: TASK-5.1 resolved Open
-// Item #1 as an httpOnly cookie the browser sends automatically, which JS
-// cannot read (`CLAUDE.md` §14). These tests pin that contract in place —
-// `userId` staying `null` is the *designed* behaviour, not a stub awaiting
-// implementation, so a future change that starts leaking an identity into
-// client-readable state should fail here and be reviewed deliberately.
-import { render, screen } from "@testing-library/react";
+// Rewritten from the anonymous-cookie design: `SessionProvider` now
+// bootstraps real signed-in/signed-out state from `GET /api/v1/auth/me`
+// on mount, via `userService` (mocked here, per the same convention every
+// other module-service consumer uses).
+import { render, screen, waitFor } from "@testing-library/react";
 import { SessionProvider, useSession } from "../useSession";
+import { userService } from "@/services/userService";
+import { ApiError } from "@/services/apiClient";
+
+jest.mock("@/services/userService", () => ({
+  userService: { getCurrentUser: jest.fn() },
+}));
+
+const mockedUserService = userService as jest.Mocked<typeof userService>;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 
 function SessionProbe() {
   const session = useSession();
   return (
     <ul>
-      <li>userId: {String(session.userId)}</li>
+      <li>user: {session.user ? session.user.email : "null"}</li>
       <li>isLoading: {String(session.isLoading)}</li>
       <li>error: {String(session.error)}</li>
     </ul>
   );
 }
 
-it("exposes the anonymous, not-yet-resolvable session state to consumers", () => {
+it("starts loading, then resolves to the signed-in user on a successful /auth/me", async () => {
+  mockedUserService.getCurrentUser.mockResolvedValue({
+    id: "u1",
+    email: "jane@example.com",
+    created_at: "2026-01-01T00:00:00Z",
+  });
+
   render(
     <SessionProvider>
       <SessionProbe />
     </SessionProvider>,
   );
 
-  expect(screen.getByText("userId: null")).toBeInTheDocument();
+  expect(screen.getByText("isLoading: true")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText("user: jane@example.com")).toBeInTheDocument());
   expect(screen.getByText("isLoading: false")).toBeInTheDocument();
+});
+
+it("resolves to a signed-out (null) user on a 401 from /auth/me — not an error state", async () => {
+  mockedUserService.getCurrentUser.mockRejectedValue(new ApiError("Authentication required.", 401));
+
+  render(
+    <SessionProvider>
+      <SessionProbe />
+    </SessionProvider>,
+  );
+
+  await waitFor(() => expect(screen.getByText("isLoading: false")).toBeInTheDocument());
+  expect(screen.getByText("user: null")).toBeInTheDocument();
   expect(screen.getByText("error: null")).toBeInTheDocument();
 });
 
+it("accepts a `value` override for tests, skipping the real fetch entirely", () => {
+  render(
+    <SessionProvider value={{ user: null, isLoading: false, error: null }}>
+      <SessionProbe />
+    </SessionProvider>,
+  );
+
+  expect(screen.getByText("user: null")).toBeInTheDocument();
+  expect(mockedUserService.getCurrentUser).not.toHaveBeenCalled();
+});
+
 it("shares one state object across every consumer under the same provider", () => {
-  // The provider exists specifically so `useSession()` calls are not each
-  // holding independent local state (see the module docstring).
   const seen: unknown[] = [];
 
   function Collector() {
@@ -43,7 +82,7 @@ it("shares one state object across every consumer under the same provider", () =
   }
 
   render(
-    <SessionProvider>
+    <SessionProvider value={{ user: null, isLoading: false, error: null }}>
       <Collector />
       <Collector />
     </SessionProvider>,
