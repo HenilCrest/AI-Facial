@@ -128,7 +128,7 @@ sequenceDiagram
     BE->>DB: INSERT pose_capture_sets (status=in_progress)
     BE-->>FE: 201 Created (capture_set_id, 0/7)
 
-    loop For each of 7 poses, any order
+    loop For each of 7 poses, in fixed order starting FRONT_FACE (2026-08-11, §6.2)
         User->>FE: Capture (camera) or select (upload) a pose image
         FE->>BE: PUT /api/v1/capture-sets/{id}/poses/{poseType}
         BE->>DB: UPSERT pose_images (status=UPLOADED_CAPTURED→VALIDATING)
@@ -336,6 +336,7 @@ A single `GET /api/v1/capture-sets/{id}` response returns **both** capture-set m
 - `poseType` must be one of the seven confirmed values (§5); any other value is `422`.
 - File must be present, non-empty, and pass the same basic file-type/size checks as Phase 1's image upload (`ARCHITECTURE.md` §9); exact size/format limits are 🔴 TBD, see §33.
 - **Concurrency guard:** if the slot's current `status = 'VALIDATING'`, the request is rejected with `409 Conflict` rather than allowed to race — see §9 and §31 for the full race analysis. The client is expected to poll (§8) until validation settles, then retry.
+- **Order guard (2026-08-11 client direction — supersedes P2-FR-003/§21.2's "any order" acceptance criterion, `PHASE2_PRD.md`):** `poseType` must be the current next-expected pose in `POSE_TYPES` order (Front Face first) or an earlier, already-`VALID` slot being redone — a submission for a later pose while an earlier one isn't yet `VALID` is rejected with `409 Conflict` (`POSE_OUT_OF_ORDER`). Redoing an earlier `VALID` slot cascades: every later slot is deleted (reported as `PENDING` on next fetch, same as an untouched slot), since it was validated — including cross-slot face-identity matching — against a photo that no longer exists. See `docs/superpowers/specs/2026-08-11-pose-capture-order-design.md`.
 
 **Success Response — `202 Accepted`:**
 
@@ -355,7 +356,7 @@ A single `GET /api/v1/capture-sets/{id}` response returns **both** capture-set m
 `202 Accepted` (not `201 Created`) is used deliberately, mirroring Phase 1's `POST /analysis` reasoning (`API_SPEC.md` §8.6): the resource is accepted immediately, but the meaningful result (`VALID`/`REJECTED`) is not yet known — the client polls `GET /capture-sets/{id}` (§4.4) or re-fetches this same pose slot (§6.4) for the outcome. See §8 for the full sync-vs-async decision.
 
 **Error Responses:**
-- `409 Conflict` — capture set is `frozen` (§9), or the slot is currently `VALIDATING` (§31).
+- `409 Conflict` — capture set is `frozen` (§9), the slot is currently `VALIDATING` (§31), or `poseType` is later than the current next-expected pose (`POSE_OUT_OF_ORDER`, 2026-08-11).
 - `413 Payload Too Large`, `415 Unsupported Media Type`, `422 Unprocessable Entity` — same meaning as Phase 1's image upload (`API_SPEC.md` §8.4).
 - `404 Not Found` — capture set does not exist or is not owned by the caller.
 
@@ -1173,7 +1174,7 @@ This is traceability only — no database implementation detail (raw `storage_re
 |---|---|
 | P2-01 / P2-FR-001 (seven mandatory poses) | §5, §12.2 (`ALL_POSES_REQUIRED` gate) |
 | P2-02 / P2-FR-002 (camera + upload) | §6 (`capture_source` field, single contract) |
-| P2-03 / P2-FR-003 (any order) | §6 (no ordering constraint in validation rules) |
+| P2-03 / P2-FR-003 (any order) | §6 — **superseded 2026-08-11**, fixed order now enforced, see §6.2's order guard |
 | P2-04 / P2-FR-004, 005 (progress + per-pose state) | §4.4, §11 |
 | P2-05 / P2-FR-006 (pose correctness validation) | §7 (`pose_correctness` key) |
 | P2-06 / P2-FR-007 (image-quality validation) | §7 (remaining `validation` keys) |
@@ -1288,7 +1289,7 @@ Re-verified against `PHASE2_REQUIREMENTS_ANALYSIS.md`, `PHASE2_BRD.md`, `PHASE2_
 
 1. ✅ Exactly seven required poses are represented (§5).
 2. ✅ Camera and upload use the identical backend contract (§6, §5).
-3. ✅ Poses can be completed in any order — no ordering validation exists anywhere in §6–§10.
+3. ~~✅ Poses can be completed in any order — no ordering validation exists anywhere in §6–§10.~~ **Superseded 2026-08-11:** a fixed capture order is now enforced (§6.2's order guard, `409 POSE_OUT_OF_ORDER`).
 4. ✅ Capture is resumable (§4.3).
 5. ✅ Progress is derived, not persisted independently, and the API never returns a stored counter (§4.4, §11).
 6. ✅ Pose correctness and image-quality validation are represented as separate concepts within one result (§7).

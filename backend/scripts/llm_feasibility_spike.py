@@ -20,8 +20,9 @@ import time
 
 from app.modules.analysis.ai.llm_client import LLMClient
 from app.modules.analysis.ai.prompt_builder import build_prompt
+from app.modules.analysis.cv.opencv_service import FacialMeasurements
 
-_SAMPLE_MEASUREMENTS = {
+_SAMPLE_MEASUREMENTS: FacialMeasurements = {
     "face_width_to_height_ratio": 0.85,
     "face_shape": "oval",
     "symmetry_score": 0.92,

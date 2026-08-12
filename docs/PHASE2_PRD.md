@@ -128,7 +128,7 @@ Each requirement traces to a BR2 business requirement and/or a PHASE2_REQUIREMEN
 |---|---|---|---|---|
 | P2-FR-001 | Seven mandatory poses | User must successfully complete and validate all seven poses (Front Face, Left Profile, Right Profile, Left 45°, Right 45°, Smile, Top of Head) before full facial analysis can begin. | P0 | BR2-001, P2-01 |
 | P2-FR-002 | Dual capture method | Every pose slot must accept either direct camera capture or file/image upload, at the user's choice. | P0 | BR2-002, P2-02 |
-| P2-FR-003 | Any-order completion | Users may complete the seven poses in any sequence; no pose is a prerequisite for starting another. | P0 | BR2-003, P2-03 |
+| P2-FR-003 | Any-order completion | ~~Users may complete the seven poses in any sequence; no pose is a prerequisite for starting another.~~ **Superseded 2026-08-11** — poses must be captured in the fixed order (Front Face first); see §21.2. | P0 | BR2-003, P2-03 |
 | P2-FR-004 | Progress visibility | The product must display overall completion progress (e.g., "3/7 poses completed") at all times during capture. | P0 | BR2-004, P2-04 |
 | P2-FR-005 | Per-pose state visibility | Each pose slot must show an understandable state: Pending, Uploaded/Captured, Validating, Valid, or Rejected. | P0 | BR2-004, P2-04 |
 | P2-FR-006 | Automatic pose validation | Every submitted image must be automatically checked against the pose slot it was submitted for, and rejected with guidance if it does not match (e.g., a frontal image submitted as "Left Profile"). | P0 | BR2-005, P2-05 |
@@ -386,6 +386,8 @@ Product-level behavior only; no technical error codes are defined here.
 > **When** they select any incomplete pose slot, regardless of which other slots are complete
 > **Then** the product must allow them to provide that pose without requiring prior slots to be completed first.
 
+**2026-08-11 client direction — supersedes the acceptance criterion above:** poses must now be captured in the fixed `POSE_TYPES` order (Front Face → Left Profile → Right Profile → Left 45° → Right 45° → Smile → Top of Head), enforced independently by both the capture UI (`CapturePoseGrid.tsx`) and the API (`capture/service.py::submit_pose`, `409 POSE_OUT_OF_ORDER`). A user may still redo an earlier, already-`VALID` pose — doing so resets every later pose back to an incomplete state (§21.6/§21.7 below), since those poses were validated, including cross-slot face-identity matching, against a photo that no longer exists. See `docs/superpowers/specs/2026-08-11-pose-capture-order-design.md` for the full record of this decision, including why: it lets the already-existing cross-slot face-identity check (§21.4-adjacent, `pose_validation.py::face_identity_consistent`) compare every frontal-family pose against Front Face specifically, which any-order capture couldn't guarantee.
+
 ### 21.3 Progress Visibility
 
 > **Given** a user has completed 3 of 7 poses
@@ -410,11 +412,15 @@ Product-level behavior only; no technical error codes are defined here.
 > **When** they choose to replace it with a new image
 > **Then** the new image must independently pass pose and quality validation before the slot is marked Valid again, and progress must accurately reflect the slot's state throughout.
 
+**2026-08-11 addendum (§21.2):** if the replaced slot is *earlier* than the current next-expected pose in the fixed order, every later pose slot is also reset to an incomplete state (its row deleted, reporting `PENDING` — same as §21.7's "returns to an incomplete state") rather than kept `Valid`/`Rejected` against a photo that no longer exists.
+
 ### 21.7 Remove Before Analysis
 
 > **Given** a user has a Valid image in a given pose slot
 > **When** they remove it
 > **Then** that slot returns to an incomplete state, overall progress decreases accordingly, and full facial analysis cannot begin until all seven slots are Valid again.
+
+**2026-08-11 addendum (§21.2):** the same cascade described in §21.6 applies here too — removing an earlier pose resets every later pose slot, not just the one removed.
 
 ### 21.8 Resume Incomplete Capture
 

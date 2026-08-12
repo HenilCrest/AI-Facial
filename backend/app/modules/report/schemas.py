@@ -14,7 +14,16 @@ from pydantic import BaseModel, ConfigDict
 
 
 class ReportListItemSchema(BaseModel):
-    """One entry in `GET /api/v1/reports`'s `reports` array (§8.11)."""
+    """One entry in `GET /api/v1/reports`'s `reports` array (§8.11).
+
+    `capture_model`, `overall_score`, and `before_after_available` are
+    Phase 2's lightweight list-summary additions (P2-DASH-001,
+    `PHASE2_API_SPEC.md` §24.1) — deliberately not `from_attributes`-mapped
+    since none of the three is a direct 1:1 column read (`capture_model` is
+    derived, `before_after_available` is a batched cross-table lookup), so
+    the router builds each item as a plain dict rather than validating
+    straight off the `FacialAnalysis` ORM object.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -22,3 +31,9 @@ class ReportListItemSchema(BaseModel):
     status: str
     is_unlocked: bool
     created_at: datetime
+    capture_model: str
+    overall_score: float | None
+    before_after_available: bool
+    # From questionnaire `responses["q_name"]` when present; null for older
+    # analyses submitted before that question existed.
+    subject_name: str | None = None

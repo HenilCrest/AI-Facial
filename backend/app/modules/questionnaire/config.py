@@ -8,10 +8,11 @@ the branch-validation service (TASK-6.5) walks.
 
 ## Branching model
 
-The 23-question flow (`ONBOARDING_QUESTIONNAIRE_SPEC.md` §3/§4) is
-fundamentally a **fixed sequence** with a few conditional skips — unlike the
+The 24-question flow (`ONBOARDING_QUESTIONNAIRE_SPEC.md` §3/§4, plus the
+client-directed required `q_name` lead-in) is fundamentally a **fixed
+sequence** with a few conditional skips — unlike the
 single confirmed `API_SPEC.md` §8.1 example (`q_skin_concerns` branching to a
-different next question per selected option), none of these 23 questions
+different next question per selected option), none of these questions
 need per-answer branching. So `next` is always `{"default": <next id>}` (or
 `{}` for the terminal question), auto-derived from `QUESTIONS`' order, and
 the real conditional logic lives in `show_if`:
@@ -62,7 +63,7 @@ carried forward elsewhere in this codebase rather than silently resolved:
 
 from typing import Literal, TypedDict
 
-QUESTIONNAIRE_VERSION = "2.0"
+QUESTIONNAIRE_VERSION = "2.1"
 
 SECTION_ORDER: list[str] = [
     "About You",
@@ -166,6 +167,16 @@ def _build_questions() -> list[QuestionDefinition]:
     # `next` is filled in afterward from this order, so it can't drift from
     # the declaration below.
     questions: list[QuestionDefinition] = [
+        {
+            "id": "q_name",
+            "type": "text",
+            "text": "What name should we use on your report?",
+            "options": [],
+            "next": {},
+            "section": "About You",
+            "required": True,
+            "max_length": 80,
+        },
         {
             "id": "q_gender",
             "type": "single_select",

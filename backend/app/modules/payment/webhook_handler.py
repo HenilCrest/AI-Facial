@@ -91,9 +91,7 @@ class WebhookHandler:
         # (payment_intent.*, charge.*) use different object ids — looking
         # them up as checkout sessions always misses and is noisy.
         if event.type not in _SUCCESS_EVENT_TYPES | _FAILURE_EVENT_TYPES:
-            pipeline_trace(
-                f"[Webhook] ignoring unhandled type={event.type} (no unlock/generation)"
-            )
+            pipeline_trace(f"[Webhook] ignoring unhandled type={event.type} (no unlock/generation)")
             logger.info(
                 "Webhook event %s (type=%s) is not handled by this integration; acknowledging.",
                 event.id,
@@ -146,9 +144,7 @@ class WebhookHandler:
         # it does not read as an untested branch (TASK-12.1).
         return None  # pragma: no cover
 
-    def _apply_success(
-        self, event_id: str, payment: Payment, session_object: Any
-    ) -> UUID | None:
+    def _apply_success(self, event_id: str, payment: Payment, session_object: Any) -> UUID | None:
         analysis = self._analysis_repository.get_by_id(payment.facial_analysis_id)
         if analysis is None:
             # facial_analyses is a RESTRICT-on-delete FK target of payments

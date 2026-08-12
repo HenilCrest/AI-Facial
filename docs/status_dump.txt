@@ -1,0 +1,12 @@
+Phase 4 — Pose / Image Validation | ### P2-VAL-CAL-001 — Calibration: pose-angle, blur, lighting, and framing thresholds | Status: 🔴 Decision Required
+Phase 5 — Multi-Pose Analysis Pipeline | ### P2-CV-CAL-001 — Calibration: profile/45°/top-of-head measurement reliability validation | Status: 🔴 Decision Required
+Phase 6 — Scoring Engine | ### P2-SCORE-001 — Per-feature signal normalization (bounded transformation) | Status: ⛔ Blocked
+Phase 6 — Scoring Engine | ### P2-SCORE-003 — Feature numeric score calculation | Status: ⛔ Blocked
+Phase 6 — Scoring Engine | ### P2-SCORE-004 — Feature confidence computation | Status: ⛔ Blocked
+Phase 6 — Scoring Engine | ### P2-SCORE-005 — Overall score aggregation | Status: ⛔ Blocked
+Phase 6 — Scoring Engine | ### P2-SCORE-006 — Overall confidence computation | Status: ⛔ Blocked
+Phase 6 — Scoring Engine | ### P2-SCORE-CAL-001 — Calibration: overall-score aggregation weights and feature relevance | Status: 🔴 Decision Required
+Phase 6 — Scoring Engine | ### P2-SCORE-CAL-002 — Calibration: per-feature numeric scorability determination (Hair, Skin, Ears flagged) | Status: 🔴 Decision Required
+Phase 6 — Scoring Engine | ### P2-SCORE-CAL-003 — Calibration: score range/scale and insufficient-evidence presentation | Status: 🔴 Decision Required
+Phase 15 — Security / Privacy | ### P2-SEC-007 — Sensitive-image default posture (pending retention policy) | Status: 🔴 Decision Required
+Phase 16 — Observability / Performance | ### P2-OBS-006 — Replit/CV/LLM/image-generation feasibility testing at Phase 2 volume | Status: 🔴 Decision Required

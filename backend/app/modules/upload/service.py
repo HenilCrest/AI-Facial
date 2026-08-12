@@ -106,12 +106,8 @@ class UploadService:
         try:
             storage_reference = self._storage.save(user_id, declared_mime_type, clean_bytes)
         except StorageError:
-            logger.error(
-                "Upload for user %s: storage write failed.", user_id, exc_info=True
-            )
-            raise AppError(
-                "The uploaded image could not be stored. Please try again."
-            ) from None
+            logger.error("Upload for user %s: storage write failed.", user_id, exc_info=True)
+            raise AppError("The uploaded image could not be stored. Please try again.") from None
 
         row = self._repository.create(
             user_id=user_id,

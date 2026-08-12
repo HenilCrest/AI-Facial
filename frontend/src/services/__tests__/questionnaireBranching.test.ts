@@ -32,7 +32,9 @@ describe("isAnswered", () => {
   it.each<[string, QuestionnaireAnswer | undefined, boolean]>([
     ["an unanswered question", undefined, false],
     ["a single-select answer", "Female", true],
-    ["an empty string (a deliberate blank text answer)", "", true],
+    ["an empty string (blank text)", "", false],
+    ["whitespace-only text", "   ", false],
+    ["a non-blank text answer", "Alex", true],
     ["an empty multi-select", [], false],
     ["a populated multi-select", ["Eyes"], true],
   ])("treats %s as answered=%s", (_label, answer, expected) => {

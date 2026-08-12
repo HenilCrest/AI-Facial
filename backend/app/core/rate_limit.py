@@ -65,3 +65,30 @@ def get_checkout_rate_limiter(settings: Settings) -> InMemoryRateLimiter:
         max_requests=settings.rate_limit_checkout_max_requests,
         window_seconds=settings.rate_limit_checkout_window_seconds,
     )
+
+
+def get_pose_upload_rate_limiter(settings: Settings) -> InMemoryRateLimiter:
+    """Build the rate limiter for `PUT .../capture-sets/{id}/poses/{poseType}` (P2-API-011).
+
+    Mechanism-only per `PHASE2_TASKS.md` P2-API-011 — the threshold is read
+    from `Settings`, never hardcoded here, and no production value is
+    asserted by this task (BLK-19 remains open). Start Analysis's Phase 2
+    path needs no separate limiter; it already shares
+    `get_analysis_rate_limiter` via the unchanged `POST /analysis` route.
+    """
+    return InMemoryRateLimiter(
+        max_requests=settings.rate_limit_pose_upload_max_requests,
+        window_seconds=settings.rate_limit_pose_upload_window_seconds,
+    )
+
+
+def get_before_after_retry_rate_limiter(settings: Settings) -> InMemoryRateLimiter:
+    """Build the rate limiter for `POST .../before-after/{feature}/retry` (P2-BA-010).
+
+    Bounds repeated-generation abuse against a compute/cost-bearing
+    pipeline, per `PHASE2_API_SPEC.md` §32's recommendation.
+    """
+    return InMemoryRateLimiter(
+        max_requests=settings.rate_limit_before_after_retry_max_requests,
+        window_seconds=settings.rate_limit_before_after_retry_window_seconds,
+    )

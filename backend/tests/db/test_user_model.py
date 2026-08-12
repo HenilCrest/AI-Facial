@@ -40,9 +40,7 @@ def test_email_is_required_at_the_database_level(db_session: Session) -> None:
     # observe the underlying NOT NULL constraint. This proves the
     # constraint exists at the schema level, independent of the ORM.
     with pytest.raises(IntegrityError):
-        db_session.execute(
-            text("INSERT INTO users (email, password_hash) VALUES (NULL, 'x')")
-        )
+        db_session.execute(text("INSERT INTO users (email, password_hash) VALUES (NULL, 'x')"))
         db_session.flush()
 
 

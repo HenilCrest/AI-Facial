@@ -25,6 +25,17 @@ Achievable *precision* for every non-frontal pose is unvalidated
 (`P2-CV-CAL-001`, `BLK-13`) — this module only has to run successfully
 and produce a value; `reliability.py` is what reflects that the value's
 trustworthiness is capped until calibration resolves it.
+
+`FRONT_FACE` additionally carries `skin_symmetry_score`
+(`cv/skin_measurements.py`, explicit product direction, 2026-08-10
+session) — a pixel-based left/right cheek tone-and-texture comparison,
+not a landmark-geometry ratio, so it's computed separately from
+`compute_measurements` and only for this one pose (the most consistent
+lighting/angle for a tone comparison; `SMILE`/`LEFT_45`/`RIGHT_45` don't
+get it, to avoid a spurious cross-pose lighting difference reading as a
+skin difference). A failure here (degenerate cheek region, undecodable
+image) is caught locally and simply omits the signal — it never fails
+`FRONT_FACE`'s other, unrelated geometric measurements.
 """
 
 import logging
@@ -34,6 +45,7 @@ from app.db.models.pose_image import POSE_TYPES
 from app.modules.analysis.cv.mediapipe_service import detect_landmarks
 from app.modules.analysis.cv.opencv_service import FacialMeasurements, compute_measurements
 from app.modules.analysis.cv.profile_measurements import compute_profile_measurements
+from app.modules.analysis.cv.skin_measurements import SkinMeasurementError, compute_skin_symmetry
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +135,16 @@ def extract_pose_signals(pose_type: str, image_bytes: bytes) -> PoseSignals:
     try:
         if pose_type in _FRONTAL_LIKE_POSES:
             values = _flatten_frontal(compute_measurements(landmarks))
+            if pose_type == "FRONT_FACE":
+                try:
+                    values["skin_symmetry_score"] = compute_skin_symmetry(image_bytes, landmarks)
+                except SkinMeasurementError as exc:
+                    # Local, not propagated — a skin-sampling failure must
+                    # never take down FRONT_FACE's other, unrelated
+                    # geometric measurements (module docstring).
+                    logger.warning(
+                        "Phase 2 CV: skin symmetry sampling failed for FRONT_FACE: %s", exc
+                    )
         elif pose_type in _PROFILE_POSES:
             values = dict(compute_profile_measurements(landmarks))
         else:  # pragma: no cover - guarded by the module-level assert above

@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.error) {
       return (
         <div
-          className="flex flex-col items-start gap-sm p-md border border-danger rounded-md bg-[color-mix(in_srgb,var(--color-danger)_6%,var(--color-canvas))] text-danger"
+          className="flex flex-col items-start gap-sm mt-md first:mt-0 w-full p-md border border-danger rounded-md bg-[color-mix(in_srgb,var(--color-danger)_6%,var(--color-canvas))] text-danger"
           role="alert"
         >
           <span>Something went wrong. Please try again.</span>

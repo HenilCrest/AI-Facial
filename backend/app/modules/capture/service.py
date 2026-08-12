@@ -55,6 +55,17 @@ from app.modules.upload.validators import check_content_sanity, strip_exif, vali
 
 logger = logging.getLogger(__name__)
 
+# User-facing rejection copy written to `pose_images.rejection_reason`.
+# Internal check codes stay in `validation_details.rejection_reasons` only
+# (`guidance.py` translates those into `user_guidance` for the client).
+_REJECTION_VALIDATION_FAILED = (
+    "This photo didn't pass our checks. Please follow the guidance below and retake it."
+)
+_REJECTION_STORAGE_FAILED = (
+    "We couldn't save this photo after it passed validation. Please try submitting the same "
+    "photo again — you don't need to retake it."
+)
+
 #: `pose_images.validation_version` value stamped by this pipeline
 #: implementation — bumped if the check set/semantics change materially
 #: (mirrors Phase 1's `schema_version`/`prompt_version` versioning posture).
@@ -67,6 +78,14 @@ _CAPTURE_SET_FROZEN_MESSAGE = (
 )
 _POSE_STILL_VALIDATING_MESSAGE = "This pose is still being validated. Please wait and try again."
 _INVALID_POSE_TYPE_MESSAGE = "'{pose_type}' is not one of the seven required poses."
+# 2026-08-11 client direction (docs/superpowers/specs/2026-08-11-...): poses
+# must now be captured in the fixed `POSE_TYPES` order, starting from
+# FRONT_FACE — overrides the previously-confirmed "any order" requirement
+# (PHASE2_API_SPEC.md §6/§31.2, PHASE2_PRD.md §21.2, PHASE2_REQUIREMENTS_ANALYSIS.md
+# P2-FR-003). See `_next_expected_pose_type`/`_reset_later_slots` below.
+_POSE_OUT_OF_ORDER_MESSAGE = (
+    "Please complete {expected} first — poses must be captured in order."
+)
 
 
 @dataclass(frozen=True)
@@ -139,6 +158,27 @@ def _validate_pose_type(pose_type: str) -> None:
             _INVALID_POSE_TYPE_MESSAGE.format(pose_type=pose_type),
             errors=[{"field": "pose_type", "code": "INVALID_POSE_TYPE"}],
         )
+
+
+def _next_expected_pose_type(by_type: dict[str, PoseImage]) -> str | None:
+    """Return the first pose_type (in `POSE_TYPES` order) that isn't yet `VALID`.
+
+    `None` once all seven are `VALID`. Under this module's own order
+    enforcement, everything before the returned pose_type is guaranteed
+    already `VALID` — a submission is only ever accepted for this
+    pose_type (first attempt or retry) or an earlier, already-`VALID` one
+    being redone; anything later is rejected before it can create a gap
+    (see `submit_pose`).
+    """
+    for pose_type in POSE_TYPES:
+        image = by_type.get(pose_type)
+        if image is None or image.status != "VALID":
+            return pose_type
+    return None
+
+
+def _humanize_pose_type(pose_type: str) -> str:
+    return pose_type.replace("_", " ").title()
 
 
 class CaptureService:
@@ -266,9 +306,12 @@ class CaptureService:
                 values (`422 INVALID_POSE_TYPE`), or the file fails Phase
                 1's basic file-validation mechanism, reused per P2-API-012
                 (`422`).
-            ConflictError: capture set is frozen (`409 CAPTURE_SET_FROZEN`)
-                or the slot is currently `VALIDATING` (`409
-                POSE_STILL_VALIDATING`), per §9/§31's concurrency guard.
+            ConflictError: capture set is frozen (`409 CAPTURE_SET_FROZEN`),
+                the slot is currently `VALIDATING` (`409
+                POSE_STILL_VALIDATING`, per §9/§31's concurrency guard), or
+                `pose_type` is later than the current next-expected pose in
+                `POSE_TYPES` order (`409 POSE_OUT_OF_ORDER`, 2026-08-11
+                client direction — see `_next_expected_pose_type`).
             PayloadTooLargeError/UnsupportedMediaTypeError: same meaning
                 as Phase 1's image upload (`413`/`415`).
         """
@@ -281,12 +324,30 @@ class CaptureService:
                 errors=[{"field": "capture_set_id", "code": "CAPTURE_SET_FROZEN"}],
             )
 
-        existing_slot = self._pose_image_repository.get_slot(capture_set.id, pose_type)
+        by_type = {
+            image.pose_type: image
+            for image in self._pose_image_repository.list_by_capture_set(capture_set.id)
+        }
+        existing_slot = by_type.get(pose_type)
         if existing_slot is not None and existing_slot.status == "VALIDATING":
             raise ConflictError(
                 _POSE_STILL_VALIDATING_MESSAGE,
                 errors=[{"field": "pose_type", "code": "POSE_STILL_VALIDATING"}],
             )
+
+        expected = _next_expected_pose_type(by_type)
+        expected_index = POSE_TYPES.index(expected) if expected is not None else len(POSE_TYPES)
+        submitted_index = POSE_TYPES.index(pose_type)
+        if submitted_index > expected_index:
+            raise ConflictError(
+                _POSE_OUT_OF_ORDER_MESSAGE.format(expected=_humanize_pose_type(expected)),  # type: ignore[arg-type]
+                errors=[{"field": "pose_type", "code": "POSE_OUT_OF_ORDER"}],
+            )
+        # Redoing an earlier, already-VALID pose — everything after it must
+        # be reset, since those poses were validated (including cross-slot
+        # face-identity matching) against a photo that's about to no longer
+        # exist. Computed now, before this submission changes `by_type`.
+        is_redo_of_earlier = submitted_index < expected_index
 
         # Reuses Phase 1's exact file-validation mechanism (type/size/basic
         # content checks + EXIF strip), applied per pose slot (P2-API-012).
@@ -333,6 +394,9 @@ class CaptureService:
                 )
             self._db.refresh(existing_slot)
             slot = existing_slot
+
+        if is_redo_of_earlier:
+            self._reset_later_slots(by_type, pose_type)
 
         slot = self._pose_image_repository.mark_validating(slot)
         self._db.commit()
@@ -419,10 +483,41 @@ class CaptureService:
                 _POSE_STILL_VALIDATING_MESSAGE,
                 errors=[{"field": "pose_type", "code": "POSE_STILL_VALIDATING"}],
             )
+
+        # 2026-08-11 client direction: removing a pose invalidates any
+        # later poses' cross-slot face-identity comparisons the same way
+        # replacing one does (`submit_pose`) — cascade-reset them too.
+        by_type = {
+            image.pose_type: image
+            for image in self._pose_image_repository.list_by_capture_set(capture_set.id)
+        }
+        self._reset_later_slots(by_type, pose_type)
+
         self._db.commit()
         return PoseRemovalResult(
             capture_set_id=capture_set.id, pose_type=pose_type, status="PENDING"
         )
+
+    def _reset_later_slots(self, by_type: dict[str, PoseImage], from_pose_type: str) -> None:
+        """Delete every existing slot later than `from_pose_type` in `POSE_TYPES` order.
+
+        Called when an earlier, already-`VALID` pose is replaced
+        (`submit_pose`) or removed (`remove_pose`) — 2026-08-11 client
+        direction. Those later poses were validated, including cross-slot
+        face-identity matching, against a photo that no longer exists, so
+        their `VALID`/`REJECTED` state is no longer trustworthy and they
+        must be recaptured. Reuses the same CAS-guarded delete `remove_pose`
+        already uses on its own slot, so a later slot that's mid-validation
+        is safely skipped (superseded, not corrupted) rather than deleted
+        out from under an in-flight pipeline run — it will simply discard
+        its own result on completion (`run_validation_pipeline`'s existing
+        "slot is no longer VALIDATING — skipping" guard).
+        """
+        from_index = POSE_TYPES.index(from_pose_type)
+        for pose_type in POSE_TYPES[from_index + 1 :]:
+            image = by_type.get(pose_type)
+            if image is not None:
+                delete_pose_image_if_not_validating(self._db, pose_image_id=image.id)
 
     # -- Phase 4: async validation pipeline (P2-VAL-002–007) --------------------
 
@@ -483,7 +578,7 @@ class CaptureService:
         only uploads once CV validation has already passed
         (`overall_usable=True`): a rejected photo never touches storage.
         If the upload itself then fails, the slot is finalized `REJECTED`
-        with `rejection_reason="storage_error"` (distinct from a CV
+        with a user-facing storage failure message (distinct from a CV
         rejection reason) so the user knows to simply retry the same
         photo, not retake it.
 
@@ -522,9 +617,7 @@ class CaptureService:
         payload = write_validation_details(details)
         cv_overall_usable = details["overall_usable"]
         final_overall_usable = cv_overall_usable
-        final_rejection_reason = (
-            None if cv_overall_usable else ", ".join(details["rejection_reasons"])
-        )
+        final_rejection_reason = None if cv_overall_usable else _REJECTION_VALIDATION_FAILED
         if not cv_overall_usable:
             record_stage_failure("pose_validation")
 
@@ -541,7 +634,7 @@ class CaptureService:
                     exc_info=True,
                 )
                 final_overall_usable = False
-                final_rejection_reason = "storage_error"
+                final_rejection_reason = _REJECTION_STORAGE_FAILED
                 record_stage_failure("pose_validation")
 
         applied = finalize_pose_validation_if_still_validating(

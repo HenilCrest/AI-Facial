@@ -22,7 +22,7 @@ it("renders a locked placeholder when featureScores is absent", () => {
   expect(screen.getByText(/Unlock your full report/)).toBeInTheDocument();
 });
 
-it("renders the accessible text-equivalent table with every feature", () => {
+it("renders the accessible text-equivalent table with every feature when all are scorable", () => {
   render(<RadarChart featureScores={fullScores()} />);
   const table = screen.getByRole("table", { hidden: true });
   for (const { name } of FEATURE_AREAS) {
@@ -30,13 +30,42 @@ it("renders the accessible text-equivalent table with every feature", () => {
   }
 });
 
-it("never plots a null score as 0 — non-scorable features get a distinct status label", () => {
+it("omits non-scorable features from the chart and its accessible table entirely, never plotting them as 0", () => {
   const scores = fullScores({
     hair: { scoring_status: "not_scorable", score: null, confidence: null },
     skin: { scoring_status: "insufficient_evidence", score: null, confidence: null },
   });
   render(<RadarChart featureScores={scores} />);
   const table = screen.getByRole("table", { hidden: true });
-  expect(within(table).getByText(/not applicable/i)).toBeInTheDocument();
-  expect(within(table).getByText(/insufficient evidence/i)).toBeInTheDocument();
+
+  expect(within(table).queryByText("Hair")).not.toBeInTheDocument();
+  expect(within(table).queryByText("Skin")).not.toBeInTheDocument();
+
+  const remaining = FEATURE_AREAS.filter(({ key }) => key !== "hair" && key !== "skin");
+  for (const { name } of remaining) {
+    expect(within(table).getByText(name)).toBeInTheDocument();
+  }
+});
+
+it("renders a graceful empty state instead of a broken chart when no feature is scorable", () => {
+  const scores: Record<string, FeatureScoreEntry> = {};
+  for (const { key } of FEATURE_AREAS) {
+    scores[key] = { scoring_status: "not_scorable", score: null, confidence: null };
+  }
+  render(<RadarChart featureScores={scores} />);
+  expect(screen.getByText(/No feature scores are available yet/i)).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: /facial harmony chart/i })).not.toBeInTheDocument();
+});
+
+it("renders a single scorable axis without dividing by zero", () => {
+  const scores: Record<string, FeatureScoreEntry> = {};
+  for (const { key } of FEATURE_AREAS) {
+    scores[key] = { scoring_status: "not_scorable", score: null, confidence: null };
+  }
+  scores.jaw = { scoring_status: "scorable_with_score", score: 82, confidence: "High" };
+
+  render(<RadarChart featureScores={scores} />);
+  const table = screen.getByRole("table", { hidden: true });
+  expect(within(table).getByText("Jaw")).toBeInTheDocument();
+  expect(within(table).getAllByRole("row")).toHaveLength(2); // header + 1 data row
 });

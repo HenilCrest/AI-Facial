@@ -21,6 +21,7 @@ jest.mock("@/services/reportService", () => {
       downloadReport: jest.fn(),
       getReportPhoto: jest.fn(),
       getFeaturePhoto: jest.fn(),
+      getBeforeAfter: jest.fn(),
     },
   };
 });
@@ -30,6 +31,7 @@ beforeEach(() => {
   (reportService.downloadReport as jest.Mock).mockReturnValue(new Promise(() => {}));
   (reportService.getReportPhoto as jest.Mock).mockReturnValue(new Promise(() => {}));
   (reportService.getFeaturePhoto as jest.Mock).mockReturnValue(new Promise(() => {}));
+  (reportService.getBeforeAfter as jest.Mock).mockReturnValue(new Promise(() => {}));
   (paymentService.createCheckout as jest.Mock).mockReturnValue(new Promise(() => {}));
 });
 
@@ -40,6 +42,16 @@ it("shows the unlock prompt and a checkout CTA when locked", () => {
 
   expect(screen.getByText(/ready to unlock/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Unlock your full report" })).toBeInTheDocument();
+});
+
+it("shows a preparing loader when unlocked but analysis content is not ready yet", () => {
+  render(
+    <ReportView report={{ id: "analysis-1", is_unlocked: true, analysis_content: null }} />,
+  );
+
+  expect(screen.getByText(/preparing your report/i)).toBeInTheDocument();
+  expect(screen.queryByText(/ready to unlock/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Unlock your full report" })).not.toBeInTheDocument();
 });
 
 it("renders every feature area present in analysis_content when unlocked", () => {
@@ -139,6 +151,112 @@ it("requests each rendered feature area's crop by its own key", async () => {
     expect(reportService.getFeaturePhoto).toHaveBeenCalledWith("analysis-1", "hair"),
   );
   expect(reportService.getFeaturePhoto).toHaveBeenCalledWith("analysis-1", "skin");
+});
+
+it("renders phase 2 sections (cover, overall score, chart, pose gallery, closing summary) when scoring/visual_evidence are present", () => {
+  render(
+    <ReportView
+      report={{
+        id: "analysis-1",
+        is_unlocked: true,
+        capture_model: "phase2",
+        analysis_content: { hair: { summary: "Hair summary." } },
+        scoring: {
+          overall_score: 74,
+          overall_confidence: "Medium",
+          overall_score_contributing_features: ["hair"],
+          feature_scores: {
+            hair: { scoring_status: "scorable_with_score", score: 81, confidence: "High" },
+          },
+        },
+        visual_evidence: {
+          poses: {
+            FRONT_FACE: { asset_id: "p1", url: "https://example.com/p1.jpg", expires_at: "2026-08-06T00:00:00Z" },
+          },
+          derived: [],
+        },
+        closing_summary: { key_takeaways: "Overall balanced." },
+      }}
+    />,
+  );
+
+  expect(screen.getByText("Overall score")).toBeInTheDocument();
+  expect(screen.getByText("74")).toBeInTheDocument();
+  expect(screen.getByText("Your photo evidence")).toBeInTheDocument();
+  expect(screen.getByText("Front Face")).toBeInTheDocument();
+  expect(screen.getByText("Closing Summary")).toBeInTheDocument();
+  expect(screen.getByText("Overall balanced.")).toBeInTheDocument();
+  expect(screen.getByText("Understanding your report")).toBeInTheDocument();
+});
+
+it("does not render any phase 2 section for a legacy report (no scoring/visual_evidence/capture_model)", () => {
+  render(
+    <ReportView
+      report={{
+        id: "analysis-1",
+        is_unlocked: true,
+        analysis_content: { hair: { summary: "Hair summary." } },
+      }}
+    />,
+  );
+
+  expect(screen.queryByText("Overall score")).not.toBeInTheDocument();
+  expect(screen.queryByText("Your photo evidence")).not.toBeInTheDocument();
+  expect(screen.queryByText("Closing Summary")).not.toBeInTheDocument();
+  expect(screen.queryByText("Understanding your report")).not.toBeInTheDocument();
+});
+
+it("fetches Before/After status for an unlocked phase 2 report", async () => {
+  (reportService.getBeforeAfter as jest.Mock).mockResolvedValue({
+    before_after: {
+      hair: {
+        status: "generated",
+        before: { asset_id: "p1", url: "https://example.com/before.jpg", expires_at: "x" },
+        after: {
+          asset_id: "ba1",
+          url: "https://example.com/after.jpg",
+          expires_at: "x",
+          label: "AI-generated / simulated",
+        },
+      },
+    },
+  });
+
+  render(
+    <ReportView
+      report={{
+        id: "analysis-1",
+        is_unlocked: true,
+        capture_model: "phase2",
+        analysis_content: { hair: { summary: "Hair summary." } },
+      }}
+    />,
+  );
+
+  await waitFor(() => expect(reportService.getBeforeAfter).toHaveBeenCalledWith("analysis-1"));
+  await waitFor(() =>
+    expect(screen.getByAltText("Original photo (Before)")).toBeInTheDocument(),
+  );
+});
+
+it("does not fetch Before/After for a locked report", () => {
+  render(<ReportView report={{ id: "analysis-1", is_unlocked: false, analysis_content: null }} />);
+
+  expect(reportService.getBeforeAfter).not.toHaveBeenCalled();
+});
+
+it("does not fetch Before/After for a legacy (non-phase-2) report", () => {
+  render(
+    <ReportView
+      report={{
+        id: "analysis-1",
+        is_unlocked: true,
+        analysis_content: { hair: { summary: "Hair summary." } },
+      }}
+    />,
+  );
+
+  expect(reportService.getBeforeAfter).not.toHaveBeenCalled();
 });
 
 it("still renders the full report if the photo fails to load", async () => {

@@ -1,8 +1,9 @@
-// Questionnaire form container (TASK-6.8): fetches the 23-question definition
-// (docs/ONBOARDING_QUESTIONNAIRE_SPEC.md), walks the show_if-gated sequence
-// per the user's own answers (mirroring the server-side rule in
-// backend/app/modules/questionnaire/service.py so the "Continue"/"Submit"
-// step always matches what the server will accept), and submits on completion.
+// Questionnaire form container (TASK-6.8): fetches the questionnaire definition
+// (docs/ONBOARDING_QUESTIONNAIRE_SPEC.md + required `q_name` lead-in), walks
+// the show_if-gated sequence per the user's own answers (mirroring the
+// server-side rule in backend/app/modules/questionnaire/service.py so the
+// "Continue"/"Submit" step always matches what the server will accept), and
+// submits on completion.
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -100,10 +101,10 @@ export function QuestionnaireForm() {
     try {
       const created = await submitRequest.execute(answers, true);
       showSuccess("Your answers were submitted.");
-      // Carried forward via query param — matching UploadForm.tsx's own
-      // `?imageId=` convention — so the Analysis step (TASK-8.13) has both
-      // ids it needs to call POST /api/v1/analysis.
-      router.push(`/upload?responseId=${created.id}`);
+      // Phase 2 default path: seven-pose capture (not the legacy single-photo
+      // `/upload` flow). `responseId` is paired with the capture set at
+      // Start Analysis time (PHASE2_API_SPEC.md §12.2).
+      router.push(`/capture?responseId=${created.id}`);
     } catch (cause) {
       let message: string;
       if (cause instanceof ApiError) {

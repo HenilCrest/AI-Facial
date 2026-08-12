@@ -16,8 +16,6 @@ from app.core.storage.factory import get_storage_backend
 from app.core.storage.local_storage import LocalFilesystemStorage
 from app.core.storage.r2_storage import R2Storage
 
-REQUIRED_SETTINGS = {"database_url": "unused", "session_secret": "unused"}
-
 
 def _settings(
     r2_account_id: str | None = None,
@@ -27,7 +25,8 @@ def _settings(
     r2_reports_bucket_name: str | None = None,
 ) -> Settings:
     return Settings(
-        **REQUIRED_SETTINGS,
+        database_url="unused",
+        session_secret="unused",
         r2_account_id=r2_account_id,
         r2_access_key_id=r2_access_key_id,
         r2_secret_access_key=r2_secret_access_key,

@@ -5,6 +5,7 @@ import uuid
 import pytest
 from sqlalchemy.orm import Session
 
+from app.db.models.facial_analysis import FacialAnalysis
 from app.db.models.questionnaire_response import QuestionnaireResponse
 from app.db.models.uploaded_image import UploadedImage
 from app.db.models.user import User
@@ -107,11 +108,29 @@ class TestStatusTransitions:
         assert analysis.measurements is None
         assert analysis.analysis_content is None
 
+    def test_mark_phase2_processing_complete_transitions_without_narrative_fields(
+        self, db_session: Session
+    ) -> None:
+        """Unlike `mark_completed`, this never writes `analysis_content`/
+        `prompt_version` — the Phase 2 narrative stage isn't wired in yet."""
+        user_id, response_id, image_id = _make_inputs(db_session)
+        repository = FacialAnalysisRepository(db_session)
+        analysis = repository.create_pending(user_id, response_id, image_id)
+        repository.mark_processing(analysis)
+
+        repository.mark_phase2_processing_complete(analysis)
+
+        assert analysis.status == "completed"
+        assert analysis.analysis_content is None
+        assert analysis.prompt_version is None
+
 
 class TestImmutabilityAfterCompletion:
     """`ARCHITECTURE.md` §5: a completed row is locked — no method may mutate it again."""
 
-    def _completed_analysis(self, db_session: Session):
+    def _completed_analysis(
+        self, db_session: Session
+    ) -> tuple[FacialAnalysisRepository, FacialAnalysis]:
         user_id, response_id, image_id = _make_inputs(db_session)
         repository = FacialAnalysisRepository(db_session)
         analysis = repository.create_pending(user_id, response_id, image_id)
@@ -151,3 +170,11 @@ class TestImmutabilityAfterCompletion:
             repository.mark_failed(analysis)
 
         assert analysis.status == "completed"
+
+    def test_mark_phase2_processing_complete_raises_on_completed_row(
+        self, db_session: Session
+    ) -> None:
+        repository, analysis = self._completed_analysis(db_session)
+
+        with pytest.raises(AnalysisAlreadyCompletedError):
+            repository.mark_phase2_processing_complete(analysis)

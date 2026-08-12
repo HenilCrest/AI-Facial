@@ -101,9 +101,7 @@ class StripeClient:
         assert session.url is not None, "Stripe did not return a checkout URL."
         return CheckoutSession(id=session.id, url=session.url)
 
-    def verify_and_parse_webhook_event(
-        self, payload: bytes, signature_header: str
-    ) -> stripe.Event:
+    def verify_and_parse_webhook_event(self, payload: bytes, signature_header: str) -> stripe.Event:
         """Verify `Stripe-Signature` and return the parsed event (`API_SPEC.md` §8.9).
 
         Raises:

@@ -13,6 +13,14 @@ export interface DerivedEvidenceProps {
   assets?: DerivedAssetRef[];
 }
 
+// 2026-08-11 client direction (design spec:
+// docs/superpowers/specs/2026-08-11-report-radar-chart-restyle-design.md):
+// the annotation overlay had no explanation anywhere in the report of what
+// it meant. Same wording as the PDF's `_ANNOTATION_LEGEND_TEXT`, so the two
+// never drift.
+const ANNOTATION_LEGEND_TEXT =
+  "The circle marks a measurement point; the line marks the measurement span between two points.";
+
 function sourcePoseLabel(sourcePose: string): string {
   return POSE_GUIDANCE[sourcePose as PoseType]?.label ?? sourcePose;
 }
@@ -35,6 +43,9 @@ export function DerivedEvidence({ assets }: DerivedEvidenceProps) {
             <figcaption className="flex flex-col gap-[2px]">
               <EvidenceBadge category={asset.asset_type} />
               <span className="text-xs text-slate">From: {sourcePoseLabel(asset.source_pose)}</span>
+              {asset.asset_type === "annotation" && (
+                <span className="text-xs text-slate italic">{ANNOTATION_LEGEND_TEXT}</span>
+              )}
             </figcaption>
           </figure>
         ))}

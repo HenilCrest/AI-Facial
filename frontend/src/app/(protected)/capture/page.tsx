@@ -15,9 +15,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CapturePoseGrid } from "@/components/capture/CapturePoseGrid";
+import { BackButton } from "@/components/ui/BackButton";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError } from "@/services/apiClient";
@@ -68,27 +68,9 @@ export default function CapturePage() {
   }, [responseIdParam, retryToken]);
 
   return (
-    <section className="px-sm md:px-md py-xl md:py-2xl lg:py-3xl">
+    <section className="px-sm md:px-md py-lg md:py-xl lg:py-2xl">
       <div className="max-w-[1080px] mx-auto flex flex-col gap-xl">
-        <div>
-          <Link
-            href="/questionnaire"
-            className="inline-flex items-center gap-xs mb-lg max-sm:mb-md text-sm text-slate no-underline hover:text-ink"
-          >
-            ← Back
-          </Link>
-          <br />
-          <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate mb-sm">
-            Step 2 of 3 · Seven-pose capture
-          </span>
-          <h1 className="text-[clamp(1.75rem,3vw,2.5rem)] font-normal tracking-[-0.02em] leading-[1.15] m-0 mb-xl lg:mb-2xl">
-            Capture seven angles for your analysis
-          </h1>
-          <p className="max-w-[36rem] mb-lg lg:mb-xl text-slate text-md leading-[1.55]">
-            Complete each pose in any order, using your camera or a photo upload. All seven must
-            pass validation before your analysis can begin.
-          </p>
-        </div>
+        <BackButton href="/questionnaire">Back to questionnaire</BackButton>
 
         {error && <ErrorMessage message={error} onRetry={() => setRetryToken((t) => t + 1)} />}
 

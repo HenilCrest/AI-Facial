@@ -44,6 +44,47 @@ class Settings(BaseSettings):
     # full comparison). Tunable here without a code change.
     llm_model_name: str = "llama3.2:3b"
 
+    # Optional hosted-API narrative-generation backend, config-gated and
+    # OFF by default — self-hosted Ollama remains the production default
+    # per `analysis/ai/llm_client.py`'s confirmed "never a paid hosted
+    # API" direction (`ARCHITECTURE.md` §8). Setting `llm_use_hosted_api`
+    # true in a specific deployment's `.env` is an explicit, per-deployment
+    # operational choice — it does NOT resolve register BLK-02 (AI-service
+    # client alignment, `PHASE2_TASKS.md` §25), which stays open regardless
+    # of this flag's value and still needs client/product-owner sign-off
+    # before this becomes the default production path.
+    #
+    # Any provider that speaks the same `POST {base_url}/chat/completions`
+    # wire format (OpenAI-chat-completions-compatible — DeepSeek and OpenAI
+    # itself both qualify) can be swapped in by changing
+    # `llm_hosted_api_base_url`/`llm_hosted_api_key`/`llm_hosted_model_name`
+    # together, no code change. Gemini's native API is NOT wire-compatible
+    # with this format and would need its own client
+    # (`analysis/ai/hosted_llm_client.py`), not just new env values.
+    llm_use_hosted_api: bool = False
+    llm_hosted_api_key: str | None = None
+    llm_hosted_api_base_url: str = "https://api.deepseek.com"
+    # Confirmed live against the real API (2026-08-06): model IDs are
+    # case-sensitive and lowercase-hyphenated — "DeepSeek-V4-Flash" 400s
+    # with "The supported API model names are deepseek-v4-pro or
+    # deepseek-v4-flash". "deepseek-chat" (the older, previously-documented
+    # ID) was superseded before this was verified live; use whichever ID
+    # DeepSeek's own error message/docs confirm if this changes again.
+    llm_hosted_model_name: str = "deepseek-v4-flash"
+    # Hosted-API timeout budget — distinct from `DEFAULT_TIMEOUT_SECONDS`/
+    # `report_enrichment_ollama_timeout_seconds` below, which are sized for
+    # ~4-5 tokens/sec CPU-only local Ollama inference (180s/900s). Live
+    # measurement against DeepSeek (2026-08-08, deepseek-v4-flash, thinking
+    # disabled): ~100 tokens/sec — a core-stage response (~130-400 tokens)
+    # completes in a few seconds, and a full 11-area enrichment response
+    # (~2700-2900 completion tokens) completes in ~27s. These stay a
+    # ceiling with generous headroom over that measured baseline, not the
+    # expected duration — sized so a genuine hang/outage on the hosted path
+    # fails fast (and retries/falls back) in well under a minute instead of
+    # the user waiting toward the Ollama-sized 180s/900s ceiling.
+    llm_hosted_timeout_seconds: float = 60.0
+    report_enrichment_hosted_timeout_seconds: float = 120.0
+
     # Logging (TASK-3.2).
     log_level: str = "INFO"
 
@@ -64,6 +105,91 @@ class Settings(BaseSettings):
     rate_limit_analysis_window_seconds: int = 60
     rate_limit_checkout_max_requests: int = 10
     rate_limit_checkout_window_seconds: int = 60
+    # Phase 2 pose upload (P2-API-011, `PHASE2_API_SPEC.md` §32). Mechanism-only:
+    # BLK-19 leaves the production threshold unresolved for both Phase 1 and
+    # Phase 2, so this default is the same kind of conservative, tunable
+    # placeholder as `rate_limit_analysis_max_requests` above — not a
+    # confirmed production value. `POST /analysis`'s Phase 2 path needs no
+    # new setting; it shares `rate_limit_analysis_*` unchanged (§32).
+    rate_limit_pose_upload_max_requests: int = 20
+    rate_limit_pose_upload_window_seconds: int = 60
+    # Phase 10 Before/After retry (P2-BA-010, `PHASE2_API_SPEC.md` §20.3/§32:
+    # "🔵 recommended rate limit"). Same conservative, tunable-without-code-
+    # change treatment as the other `rate_limit_*` settings above — no
+    # production threshold is confirmed by any source document.
+    rate_limit_before_after_retry_max_requests: int = 10
+    rate_limit_before_after_retry_window_seconds: int = 60
+
+    # Phase 4 pose/image-quality validation (P2-VAL-004/005, PHASE2_TASKS.md
+    # §10). Mechanism-only: BLK-06 leaves the production pose-angle/blur/
+    # lighting/framing/region-visibility thresholds unresolved pending
+    # calibration against a labeled dataset (P2-VAL-CAL-001) — same
+    # conservative, tunable-without-code-change treatment as rate_limit_*
+    # above, not confirmed production values. Defaults are sized against
+    # this repo's own synthetic-face test fixture
+    # (tests/modules/analysis/cv/conftest.py::make_synthetic_face_bytes),
+    # not a calibration dataset.
+    pose_validation_sharpness_min_variance: float = 30.0
+    pose_validation_lighting_min_mean_luma: float = 40.0
+    pose_validation_lighting_max_mean_luma: float = 215.0
+    pose_validation_lighting_max_side_luma_ratio: float = 2.2
+    pose_validation_min_face_height_frac: float = 0.12
+    pose_validation_max_face_height_frac: float = 0.92
+    pose_validation_min_face_width_frac: float = 0.10
+    pose_validation_max_face_width_frac: float = 0.95
+    pose_validation_min_eye_span_frac: float = 0.015
+    pose_validation_frontal_max_yaw_offset: float = 0.15
+    pose_validation_angle45_min_yaw_offset: float = 0.08
+    # Upper bound widened from 0.35 → 0.50 after real LEFT_45 / RIGHT_45
+    # photos (including this repo's dummy-poses set) measured yaw ≈ 0.36 —
+    # just above the old ceiling — and were falsely rejected as
+    # `pose_specific_regions_visible` despite a correct halfway turn.
+    pose_validation_angle45_max_yaw_offset: float = 0.50
+    pose_validation_profile_min_yaw_offset: float = 0.20
+
+    # Cross-slot duplicate-photo and cross-pose face-identity-consistency
+    # checks (added on top of the original Phase 4 pipeline). Same
+    # mechanism-only, tunable-without-code-change treatment as the
+    # `pose_validation_*` block above: no calibration dataset exists for
+    # these either, so these are uncalibrated defaults sized only against
+    # this repo's synthetic-face test fixture, not confirmed production
+    # values.
+    # - `pose_validation_duplicate_hash_max_distance`: max Hamming distance
+    #   (out of a 256-bit perceptual average-hash) below which two pose
+    #   submissions are treated as the same underlying photo.
+    # - `pose_validation_identity_max_ratio_deviation`: max allowed
+    #   relative deviation between two same-pose-family landmark-ratio
+    #   identity signatures before they're treated as different people.
+    pose_validation_duplicate_hash_max_distance: int = 8
+    pose_validation_identity_max_ratio_deviation: float = 0.12
+
+    # Phase 5 multi-pose analysis pipeline (P2-CV-003/005/007,
+    # `PHASE2_TASKS.md` §11). Mechanism-only, same "tunable, not confirmed
+    # production value" treatment as `pose_validation_*` above:
+    # - `cv_single_pose_exception_policy`: BLK-22 (single-pose CV
+    #   exception handling) is explicitly undecided — `graceful_degrade`
+    #   is the architecture doc's own 🔵 proposed (not confirmed)
+    #   direction, kept swappable to `fail_analysis` without a code change
+    #   once BLK-22 resolves.
+    # - `cv_fusion_disagreement_relative_threshold`: BLK-15 (cross-view
+    #   disagreement thresholds) is unresolved; this only flags
+    #   `cross_view_agreement.disagreement_detected` (a boolean signal the
+    #   architecture doc explicitly wants recorded even before BLK-15
+    #   resolves, §9) — it never blends/fuses values, which stays
+    #   unimplemented pending BLK-16 (see `analysis/fusion.py`).
+    cv_single_pose_exception_policy: str = "graceful_degrade"
+    cv_fusion_disagreement_relative_threshold: float = 0.25
+
+    # Phase 6 scoring engine (P2-SCORE-002, `PHASE2_TASKS.md` §12).
+    # Mechanism-only, same "tunable, not a confirmed production value"
+    # treatment as `cv_*` above: the methodology-level per-feature
+    # numerically-scorable determination (register `BLK-11`) is a
+    # research/product decision `P2-SCORE-CAL-002` is responsible for
+    # producing, not this codebase. Empty by default — see
+    # `scoring_status.determine_eligibility` for why that is the only
+    # honest default pending that calibration work, not a claim that
+    # every feature is confirmed scorable.
+    scoring_structurally_non_scorable_features: list[str] = []
 
     # Payment (Phase 9). Frontend origin Stripe redirects back to after
     # checkout (TASK-9.3); defaults to the local Next.js dev server, matching
@@ -125,12 +251,25 @@ class Settings(BaseSettings):
     # 3200 to fit the longer per-area detail target (see enrichment.py)
     # across all 11 areas without truncating.
     report_enrichment_ollama_num_predict: int = 3200
+    # Hosted-API output-token cap — distinct from `report_enrichment_ollama_
+    # num_predict` above. Live E2E run (2026-08-08, deepseek-v4-flash):
+    # the model's enrichment response hit the shared 3200-token cap mid-
+    # string, producing invalid/truncated JSON on the first attempt
+    # (`InvalidEnrichmentResponseError: ... Unterminated string`) — this
+    # forced the mandatory retry and roughly doubled the enrichment
+    # stage's wall time (66.8s instead of ~30s) for no content-quality
+    # gain. DeepSeek's per-token cost is cheap relative to the retry it
+    # avoids (~100 tokens/sec measured), so this stays generous rather
+    # than tightly tuned like the Ollama value above.
+    report_enrichment_hosted_num_predict: int = 4096
 
-    @field_validator("cors_allowed_origins", mode="before")
+    @field_validator(
+        "cors_allowed_origins", "scoring_structurally_non_scorable_features", mode="before"
+    )
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
 

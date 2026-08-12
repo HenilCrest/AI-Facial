@@ -22,6 +22,8 @@ from app.core.dependencies import get_db
 from app.core.exceptions import register_exception_handlers
 from app.core.rate_limit import InMemoryRateLimiter
 from app.core.security import issue_session_token
+from app.db.models.facial_analysis import FacialAnalysis
+from app.db.models.pose_capture_set import PoseCaptureSet
 from app.db.models.questionnaire_response import QuestionnaireResponse
 from app.db.models.uploaded_image import UploadedImage
 from app.db.models.user import User
@@ -283,6 +285,71 @@ class TestGetAnalysisStatus:
         assert "measurements" not in body["data"]
         assert "analysis_content" not in body["data"]
         assert "full secret content" not in response.text
+
+    def test_completed_phase2_status_exposes_overall_score_preview_pre_payment(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        """P2-PAY-001: `preview.overall_score`/`overall_confidence`/
+        `scoring_version` are visible pre-payment for a scored Phase 2
+        analysis, while feature scores, the chart, and Before/After remain
+        entirely absent from this endpoint (available only via
+        `GET /reports/{id}`, per `PHASE2_API_SPEC.md` §13.1)."""
+        user_id = _authenticate_as_new_user(client, db_session)
+        response_id, _image_id = _seed_valid_inputs(db_session, user_id)
+        capture_set = PoseCaptureSet(user_id=user_id)
+        db_session.add(capture_set)
+        db_session.flush()
+        analysis = FacialAnalysis(
+            user_id=user_id,
+            questionnaire_response_id=response_id,
+            pose_capture_set_id=capture_set.id,
+            schema_version="phase2-v1",
+            status="completed",
+            overall_score=74,
+            overall_confidence="Medium",
+            scoring_version="phase2-v1",
+        )
+        db_session.add(analysis)
+        db_session.flush()
+
+        response = client.get(f"/api/v1/analysis/{analysis.id}")
+
+        body = response.json()
+        assert body["data"]["is_unlocked"] is False
+        preview = body["data"]["preview"]
+        assert preview["overall_score"] == 74.0
+        assert preview["overall_confidence"] == "Medium"
+        assert preview["scoring_version"] == "phase2-v1"
+        assert "feature_scores" not in body["data"]
+        assert "scoring" not in body["data"]
+        assert "before_after" not in body["data"]
+
+    def test_completed_phase2_status_without_scoring_yet_omits_score_fields(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        """A Phase 2 analysis whose scoring stage hasn't run yet omits the
+        score fields entirely rather than exposing `null` placeholders."""
+        user_id = _authenticate_as_new_user(client, db_session)
+        response_id, _image_id = _seed_valid_inputs(db_session, user_id)
+        capture_set = PoseCaptureSet(user_id=user_id)
+        db_session.add(capture_set)
+        db_session.flush()
+        analysis = FacialAnalysis(
+            user_id=user_id,
+            questionnaire_response_id=response_id,
+            pose_capture_set_id=capture_set.id,
+            schema_version="phase2-v1",
+            status="completed",
+        )
+        db_session.add(analysis)
+        db_session.flush()
+
+        response = client.get(f"/api/v1/analysis/{analysis.id}")
+
+        preview = response.json()["data"]["preview"]
+        assert "overall_score" not in preview
+        assert "overall_confidence" not in preview
+        assert "scoring_version" not in preview
 
     def test_failed_status_includes_failure_reason(
         self, client: TestClient, db_session: Session

@@ -146,7 +146,7 @@ it("hides mutation controls and shows a locked message once frozen", () => {
   );
 
   expect(screen.getByText(/locked for the analysis in progress/i)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Replace/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
 });
 
@@ -165,7 +165,7 @@ it("re-opens the editor from a valid slot via Replace, and Cancel closes it agai
     />,
   );
 
-  await user.click(screen.getByRole("button", { name: "Replace" }));
+  await user.click(screen.getByRole("button", { name: /Replace/i }));
   expect(screen.getByRole("button", { name: "Upload a photo" })).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));

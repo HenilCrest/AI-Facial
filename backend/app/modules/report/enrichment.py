@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol, TypeVar
 
+from app.core.observability import record_stage_failure, record_stage_retry, stage_timer
 from app.modules.analysis.ai.schema import REQUIRED_FEATURE_KEYS
 from app.modules.questionnaire.config import FEATURE_AREAS
 
@@ -61,8 +62,7 @@ def _build_prompt(
     """
     feature_area_keys = ", ".join(area.lower() for area in FEATURE_AREAS)
     existing_summaries = "\n".join(
-        f"- {key}: "
-        f"{(analysis_content.get(key) or {}).get('summary', '(no summary available)')}"
+        f"- {key}: " f"{(analysis_content.get(key) or {}).get('summary', '(no summary available)')}"
         for key in REQUIRED_FEATURE_KEYS
     )
     measurements_block = (
@@ -174,6 +174,7 @@ def _call_with_retry(
         return attempt()
     except EnrichmentError:
         logger.warning("Enrichment: initial attempt failed, retrying once.", exc_info=True)
+        record_stage_retry("report_enrichment")
         sleep(backoff_seconds)
         return attempt()
 
@@ -230,11 +231,16 @@ def enrich_analysis_content(
         return _attempt_with(client, prompt)
 
     try:
-        return _call_with_retry(attempt, sleep=sleep)
+        # P2-OBS-003: report-generation (narrative) stage duration.
+        with stage_timer(logger, "report_enrichment"):
+            return _call_with_retry(attempt, sleep=sleep)
     except EnrichmentError:
         logger.warning(
             "Report content enrichment failed on both attempts; "
             "falling back to the original report content.",
             exc_info=True,
         )
+        # P2-OBS-005: the "LLM failure" row in `PHASE2_ARCHITECTURE.md` §21
+        # — retryable independent of CV/scoring, counted the same way.
+        record_stage_failure("report_enrichment")
         return None

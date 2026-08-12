@@ -28,8 +28,10 @@ function triggerBrowserDownload(blob: Blob): void {
   URL.revokeObjectURL(url);
 }
 
+type DownloadState = "idle" | "downloading" | "generating" | "error";
+
 export function DownloadButton({ facialAnalysisId }: DownloadButtonProps) {
-  const [state, setState] = useState<"idle" | "generating" | "error">("idle");
+  const [state, setState] = useState<DownloadState>("idle");
   const [error, setError] = useState<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { showSuccess, showError } = useToast();
@@ -68,18 +70,28 @@ export function DownloadButton({ facialAnalysisId }: DownloadButtonProps) {
 
   function handleClick(): void {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    // Set synchronously, before the request resolves, so the button is
+    // disabled and shows feedback immediately on click — not just once a
+    // 202-in-progress response comes back (the only state that previously
+    // disabled the button). `attemptDownload`'s own recursive polling
+    // calls never touch this state, so it only ever applies to the very
+    // first request a click kicks off.
+    setState("downloading");
     void attemptDownload();
   }
 
+  const isBusy = state === "downloading" || state === "generating";
+  const label =
+    state === "downloading"
+      ? "Downloading..."
+      : state === "generating"
+        ? "Generating your PDF..."
+        : "Download PDF";
+
   return (
-    <div className="max-lg:block max-lg:w-full">
-      <Button
-        className="max-lg:w-full"
-        onClick={handleClick}
-        disabled={state === "generating"}
-        variant="primary"
-      >
-        {state === "generating" ? "Generating your PDF..." : "Download PDF"}
+    <div className="flex flex-col max-lg:w-full">
+      <Button className="max-lg:w-full" onClick={handleClick} disabled={isBusy} variant="primary">
+        {label}
       </Button>
       {state === "error" && error && <ErrorMessage message={error} onRetry={handleClick} />}
     </div>

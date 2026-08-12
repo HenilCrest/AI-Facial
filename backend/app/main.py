@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import register_middleware
 from app.db.session import engine
 from app.modules.analysis.router import router as analysis_router
+from app.modules.capture.router import router as capture_router
 from app.modules.payment.router import router as payment_router
 from app.modules.questionnaire.router import router as questionnaire_router
 from app.modules.report.router import router as report_router
@@ -44,16 +45,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # pipeline) actually reach the terminal.
     configure_logging(boot_settings.log_level)
     webhook_tail = (boot_settings.stripe_webhook_secret or "")[-6:] or "(unset)"
+    if boot_settings.llm_use_hosted_api:
+        llm_label = (
+            f"hosted={boot_settings.llm_hosted_model_name} "
+            f"base={boot_settings.llm_hosted_api_base_url}"
+        )
+    else:
+        llm_label = f"ollama={boot_settings.llm_model_name} runtime={boot_settings.llm_runtime_url}"
     print(
-        f"[AI Facial] Logging ready | ollama={boot_settings.llm_model_name} "
-        f"webhook_secret=...{webhook_tail}",
+        f"[AI Facial] Logging ready | {llm_label} webhook_secret=...{webhook_tail}",
         flush=True,
     )
-    logger.info(
-        "LLM config: ollama_model=%s runtime=%s",
-        boot_settings.llm_model_name,
-        boot_settings.llm_runtime_url,
-    )
+    if boot_settings.llm_use_hosted_api:
+        logger.info(
+            "LLM config: hosted_api model=%s base=%s (LLM_USE_HOSTED_API=true)",
+            boot_settings.llm_hosted_model_name,
+            boot_settings.llm_hosted_api_base_url,
+        )
+    else:
+        logger.info(
+            "LLM config: ollama_model=%s runtime=%s",
+            boot_settings.llm_model_name,
+            boot_settings.llm_runtime_url,
+        )
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     logger.info("Database connection verified.")
@@ -67,6 +81,7 @@ OPENAPI_TAGS = [
     {"name": "Questionnaire", "description": "Branching onboarding questionnaire."},
     {"name": "Upload", "description": "Facial photo upload and validation."},
     {"name": "Analysis", "description": "Computer-vision + AI facial analysis pipeline."},
+    {"name": "Capture", "description": "Seven-pose guided capture (Phase 2)."},
     {"name": "Payment", "description": "Stripe checkout and payment status."},
     {"name": "Report", "description": "Report retrieval and PDF download."},
     {"name": "User", "description": "Identity/session and dashboard scoping."},
@@ -89,6 +104,7 @@ api_v1_router.include_router(auth_router)
 api_v1_router.include_router(questionnaire_router)
 api_v1_router.include_router(upload_router)
 api_v1_router.include_router(analysis_router)
+api_v1_router.include_router(capture_router)
 api_v1_router.include_router(payment_router)
 api_v1_router.include_router(report_router)
 app.include_router(api_v1_router)

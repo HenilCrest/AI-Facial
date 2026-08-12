@@ -210,14 +210,14 @@ class TestSqlInjectionSurface:
         except httpx.InvalidURL:
             return
 
-        assert response.status_code in (400, 404, 422), (
-            f"{payload!r} produced {response.status_code}"
-        )
+        assert response.status_code in (
+            400,
+            404,
+            422,
+        ), f"{payload!r} produced {response.status_code}"
         assert db_session.execute(text("SELECT COUNT(*) FROM facial_analyses")).scalar() is not None
 
-    def test_a_null_byte_in_a_text_answer_is_a_422_not_a_500(
-        self, client: TestClient
-    ) -> None:
+    def test_a_null_byte_in_a_text_answer_is_a_422_not_a_500(self, client: TestClient) -> None:
         """Regression: found by this security pass on 2026-07-31.
 
         PostgreSQL's JSONB type cannot represent  , so before the guard in
@@ -484,9 +484,7 @@ class TestMalformedRequestBodies:
         assert response.status_code == 422, f"{label} produced {response.status_code}"
         assert response.json()["success"] is False
 
-    def test_a_deeply_nested_answer_value_is_rejected_not_crashed(
-        self, client: TestClient
-    ) -> None:
+    def test_a_deeply_nested_answer_value_is_rejected_not_crashed(self, client: TestClient) -> None:
         """A nesting-depth attack must not blow the stack."""
         nested: object = "leaf"
         for _ in range(200):

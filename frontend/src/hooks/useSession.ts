@@ -38,6 +38,12 @@ export interface SessionContextValue extends SessionState {
 
 const INITIAL_STATE: SessionState = { user: null, isLoading: true, error: null };
 
+/** Bound how long the landing chrome waits on `/auth/me` before treating the
+ * visitor as signed-out. Without this, a hung/unreachable backend leaves
+ * `isLoading: true` forever — Sign In/Sign Up never appear and the home CTA
+ * never navigates. */
+const SESSION_BOOTSTRAP_TIMEOUT_MS = 5_000;
+
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export interface SessionProviderProps {
@@ -59,35 +65,45 @@ export function SessionProvider({ children, value }: SessionProviderProps) {
   useEffect(() => {
     if (usingOverride) return;
     let ignore = false;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), SESSION_BOOTSTRAP_TIMEOUT_MS);
 
     userService
-      .getCurrentUser()
+      .getCurrentUser({ signal: controller.signal })
       .then((user) => {
         if (!ignore) setState({ user, isLoading: false, error: null });
       })
       .catch(() => {
+        // 401, network failure, and bootstrap timeout all mean "signed out"
+        // for nav/CTA purposes — see file header.
         if (!ignore) setState({ user: null, isLoading: false, error: null });
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
       });
 
     return () => {
       ignore = true;
+      controller.abort();
+      window.clearTimeout(timeoutId);
     };
     // Runs once on mount only — `value` presence is a static test-time
     // choice, not a value this effect should react to.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (value !== undefined) setState(value);
-  }, [value]);
-
   const setUser = useCallback((user: CurrentUser | null) => {
     setState((prev) => ({ ...prev, user, isLoading: false, error: null }));
   }, []);
 
+  // While `value` is provided, it's the source of truth (test-only
+  // override) — read directly during render instead of syncing it into
+  // `state` via an effect (avoids a setState-in-effect cascading render).
+  const effectiveState = usingOverride ? value : state;
+
   const contextValue = useMemo<SessionContextValue>(
-    () => ({ ...state, setUser }),
-    [state, setUser],
+    () => ({ ...effectiveState, setUser }),
+    [effectiveState, setUser],
   );
 
   return createElement(SessionContext.Provider, { value: contextValue }, children);

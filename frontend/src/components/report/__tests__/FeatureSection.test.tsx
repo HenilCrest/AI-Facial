@@ -12,6 +12,7 @@ jest.mock("@/services/reportService", () => {
     ...actual,
     reportService: {
       getFeaturePhoto: jest.fn(),
+      retryBeforeAfter: jest.fn(),
     },
   };
 });
@@ -123,6 +124,137 @@ it("requests and shows the feature area's own photo crop", async () => {
       screen.getByAltText("Close-up of your uploaded photo — eyes region"),
     ).toHaveAttribute("src", "blob:mock-crop-url"),
   );
+});
+
+it("renders the phase 2 score slot instead of the legacy score when scoreEntry is given", () => {
+  render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="jaw"
+      name="Jaw"
+      content={{ summary: "x", score: 8 }}
+      scoreEntry={{ scoring_status: "scorable_with_score", score: 80, confidence: "High" }}
+    />,
+  );
+
+  expect(screen.getByText("80")).toBeInTheDocument();
+  expect(screen.queryByText("8")).not.toBeInTheDocument();
+});
+
+it("shows a non-numeric state, never a 0, for a structurally non-scorable feature", () => {
+  render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="ears"
+      name="Ears"
+      content={{ summary: "x" }}
+      scoreEntry={{ scoring_status: "not_scorable", score: null, confidence: null }}
+    />,
+  );
+
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
+  expect(screen.getByText(/not applicable/i)).toBeInTheDocument();
+});
+
+it("renders multi-angle observations only when present", () => {
+  const { rerender } = render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="nose"
+      name="Nose"
+      content={{ summary: "x", multi_angle_observations: "Consistent across profile and front views." }}
+    />,
+  );
+  expect(screen.getByText("Consistent across profile and front views.")).toBeInTheDocument();
+
+  rerender(
+    <FeatureSection reportId="analysis-1" featureKey="nose" name="Nose" content={{ summary: "x" }} />,
+  );
+  expect(screen.queryByText("Consistent across profile and front views.")).not.toBeInTheDocument();
+});
+
+it("renders tiered recommendations, never a fourth tier, and falls back to flat list when absent", () => {
+  const { rerender } = render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="skin"
+      name="Skin"
+      content={{
+        summary: "x",
+        recommendations: "legacy flat item",
+        recommendation_tiers: { priority: ["Use SPF daily."], consider: ["Try a gentle exfoliant."] },
+      }}
+    />,
+  );
+  expect(screen.getByText("Priority")).toBeInTheDocument();
+  expect(screen.getByText("Use SPF daily.")).toBeInTheDocument();
+  expect(screen.getByText("Consider")).toBeInTheDocument();
+  expect(screen.queryByText("Recommended")).not.toBeInTheDocument();
+  expect(screen.queryByText("legacy flat item")).not.toBeInTheDocument();
+
+  rerender(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="skin"
+      name="Skin"
+      content={{ summary: "x", recommendations: "legacy flat item" }}
+    />,
+  );
+  expect(screen.getByText("legacy flat item")).toBeInTheDocument();
+});
+
+it("renders derived evidence assets passed for this feature", () => {
+  render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="jaw"
+      name="Jaw"
+      content={{ summary: "x" }}
+      derivedAssets={[
+        {
+          asset_id: "d1",
+          feature: "jaw",
+          asset_type: "crop",
+          source_pose: "LEFT_PROFILE",
+          url: "https://example.com/d1.jpg",
+          expires_at: "2026-08-06T00:00:00Z",
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("Analysis Crop")).toBeInTheDocument();
+});
+
+it("renders a Before/After entry passed for this feature", () => {
+  render(
+    <FeatureSection
+      reportId="analysis-1"
+      featureKey="hair"
+      name="Hair"
+      content={{ summary: "x" }}
+      beforeAfterEntry={{
+        status: "generated",
+        before: { asset_id: "p1", url: "https://example.com/before.jpg", expires_at: "x" },
+        after: {
+          asset_id: "ba1",
+          url: "https://example.com/after.jpg",
+          expires_at: "x",
+          label: "AI-generated / simulated",
+        },
+      }}
+    />,
+  );
+
+  expect(screen.getByAltText("Original photo (Before)")).toBeInTheDocument();
+  expect(screen.getByAltText("AI-generated visualization (After)")).toBeInTheDocument();
+});
+
+it("renders nothing for Before/After when this feature has no entry", () => {
+  render(
+    <FeatureSection reportId="analysis-1" featureKey="hair" name="Hair" content={{ summary: "x" }} />,
+  );
+
+  expect(screen.queryByAltText(/Before\)/)).not.toBeInTheDocument();
 });
 
 it("still renders the section text if the crop fails to load", async () => {

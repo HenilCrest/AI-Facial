@@ -14,10 +14,12 @@ import type { ChangeEvent, DragEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { StatusBanner } from "@/components/ui/StatusBanner";
 import { POSE_GUIDANCE, type PoseType } from "@/config/poses";
 import { ApiError } from "@/services/apiClient";
 import { captureService } from "@/services/captureService";
 import type { PoseCaptureSource, PoseSlotProgress } from "@/services/captureService";
+import { formatPoseRejectionReason } from "./formatPoseRejectionReason";
 
 const ACCEPTED_MIME_TYPES = "image/jpeg,image/png,image/webp";
 
@@ -226,29 +228,41 @@ export function PoseCapturePanel({
   const isBusy = slot.status === "UPLOADED_CAPTURED" || slot.status === "VALIDATING";
 
   return (
-    <div className="flex flex-col gap-lg">
+    <div className="flex flex-col gap-lg h-full min-h-0">
       <div>
         <h3 className="m-0 mb-xs text-md font-[650] text-ink">{guidance.label}</h3>
         <p className="m-0 text-sm text-slate leading-[1.5]">{guidance.instructions}</p>
       </div>
 
       {frozen && (
-        <p className="m-0 text-sm text-slate">
+        <StatusBanner tone="info" title="Capture locked">
           This capture set is locked for the analysis in progress — start a new analysis to submit
           different photos.
-        </p>
+        </StatusBanner>
       )}
 
       {!frozen && isBusy && <LoadingSpinner message="Checking your photo..." />}
 
       {!frozen && slot.status === "VALID" && !editing && (
-        <div className="flex flex-col gap-md">
-          <p className="m-0 text-sm text-success">This pose looks good.</p>
-          <div className="flex gap-md max-[480px]:flex-col">
-            <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-              Replace
+        <div className="flex flex-col gap-md flex-1 min-h-0">
+          <StatusBanner tone="success" title="This pose looks good">
+            Validation passed — you can keep this photo, replace it, or remove it and capture again.
+          </StatusBanner>
+          <div className="flex flex-wrap gap-sm max-[480px]:flex-col">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="bg-canvas border-mist shadow-sm max-[480px]:w-full"
+              onClick={() => setEditing(true)}
+            >
+              Replace photo
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => void handleRemove()}>
+            <Button
+              variant="danger"
+              size="sm"
+              className="max-[480px]:w-full"
+              onClick={() => void handleRemove()}
+            >
               Remove
             </Button>
           </div>
@@ -257,17 +271,22 @@ export function PoseCapturePanel({
       )}
 
       {!frozen && slot.status === "REJECTED" && !editing && (
-        <div className="flex flex-col gap-md">
-          <p className="m-0 text-sm text-danger">
-            {slot.rejection_reason ?? "This photo could not be used for this pose."}
-          </p>
-          {userGuidance && userGuidance.length > 0 && (
-            <ul className="m-0 pl-lg text-sm text-slate leading-[1.5]">
-              {userGuidance.map((line, index) => (
-                <li key={index}>{line}</li>
-              ))}
-            </ul>
-          )}
+        <div className="flex flex-col gap-md flex-1 min-h-0">
+          <div
+            className="flex flex-col items-start gap-sm w-full p-md border border-danger rounded-md bg-[color-mix(in_srgb,var(--color-danger)_6%,var(--color-canvas))] text-danger"
+            role="alert"
+          >
+            <p className="m-0 font-semibold">
+              {formatPoseRejectionReason(slot.rejection_reason)}
+            </p>
+            {userGuidance && userGuidance.length > 0 && (
+              <ul className="m-0 pl-lg text-sm leading-[1.5] text-danger">
+                {userGuidance.map((line, index) => (
+                  <li key={index}>{line}</li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="flex gap-md max-[480px]:flex-col">
             <Button size="sm" onClick={() => setEditing(true)}>
               Try again
@@ -281,7 +300,7 @@ export function PoseCapturePanel({
       )}
 
       {!frozen && !isBusy && editing && (
-        <div className="flex flex-col gap-md">
+        <div className="flex flex-col gap-md flex-1 min-h-0">
           <div
             className="inline-flex self-start gap-xs p-xs rounded-full bg-[color-mix(in_srgb,var(--color-mist)_70%,white)] border border-[color-mix(in_srgb,var(--color-mist)_90%,var(--color-slate))] max-[480px]:w-full"
             aria-label="Photo source"
@@ -306,7 +325,7 @@ export function PoseCapturePanel({
 
           {!previewUrl && mode === "upload" && (
             <div
-              className="relative flex flex-col items-center justify-center text-center gap-sm min-h-[200px] py-lg px-md border border-dashed border-[color-mix(in_srgb,var(--color-slate)_45%,var(--color-mist))] rounded-md text-slate cursor-pointer"
+              className="relative flex flex-1 flex-col items-center justify-center text-center gap-sm min-h-[180px] max-h-[280px] py-lg px-md border border-dashed border-[color-mix(in_srgb,var(--color-slate)_45%,var(--color-mist))] rounded-md text-slate cursor-pointer bg-[color-mix(in_srgb,var(--color-canvas)_88%,var(--color-mist))]"
               onDragOver={(event) => event.preventDefault()}
               onDrop={handleDrop}
               onClick={() => inputRef.current?.click()}
@@ -331,13 +350,13 @@ export function PoseCapturePanel({
 
           {!previewUrl && mode === "camera" && (
             <>
-              <div className="relative min-h-[200px] rounded-md overflow-hidden bg-void">
+              <div className="relative flex-1 min-h-[180px] max-h-[280px] rounded-md overflow-hidden bg-void">
                 <video
                   ref={videoRef}
                   autoPlay
                   playsInline
                   muted
-                  className="block w-full h-full min-h-[200px] object-cover"
+                  className="absolute inset-0 block w-full h-full object-cover"
                 />
               </div>
               {cameraError && <ErrorMessage message={cameraError} onRetry={startCamera} />}
@@ -354,13 +373,15 @@ export function PoseCapturePanel({
           <canvas ref={canvasRef} hidden />
 
           {previewUrl && (
-            <div className="flex flex-col gap-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element -- object URL, not a static/remote asset */}
-              <img
-                src={previewUrl}
-                alt={`Preview for ${guidance.label}`}
-                className="block w-full min-h-[200px] max-h-[320px] object-cover rounded-md bg-mist border border-[color-mix(in_srgb,var(--color-mist)_70%,var(--color-slate))]"
-              />
+            <div className="flex flex-col gap-sm flex-1 min-h-0">
+              <div className="relative flex-1 min-h-[180px] max-h-[280px] rounded-md overflow-hidden bg-mist border border-[color-mix(in_srgb,var(--color-mist)_70%,var(--color-slate))]">
+                {/* eslint-disable-next-line @next/next/no-img-element -- object URL, not a static/remote asset */}
+                <img
+                  src={previewUrl}
+                  alt={`Preview for ${guidance.label}`}
+                  className="absolute inset-0 block w-full h-full object-contain"
+                />
+              </div>
               <div className="flex gap-md max-[480px]:flex-col">
                 <Button variant="secondary" size="sm" onClick={handleRetake}>
                   Retake

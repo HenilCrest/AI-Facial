@@ -1,9 +1,10 @@
 """Unit tests for prompt construction (TASK-8.5)."""
 
 from app.modules.analysis.ai.prompt_builder import PROMPT_VERSION, build_prompt
+from app.modules.analysis.cv.opencv_service import FacialMeasurements
 from app.modules.questionnaire.config import FEATURE_AREAS
 
-_MEASUREMENTS = {
+_MEASUREMENTS: FacialMeasurements = {
     "face_width_to_height_ratio": 0.85,
     "face_shape": "oval",
     "symmetry_score": 0.92,

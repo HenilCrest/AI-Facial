@@ -1,8 +1,10 @@
 // Component tests for CapturePoseGrid (P2-UI-001/002/009/010): all seven
 // slots render, progress reflects the server-derived count, slot selection
-// is unordered, Start Analysis is gated on `can_start_analysis`, and the
-// post-freeze state shows immutable messaging.
-import { render, screen, waitFor } from "@/test-utils";
+// is gated by the fixed capture order (2026-08-11 client direction —
+// overrides the previously-confirmed "any order" requirement), Start
+// Analysis is gated on `can_start_analysis`, and the post-freeze state
+// shows immutable messaging.
+import { render, screen, waitFor, within } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
 import { CapturePoseGrid } from "../CapturePoseGrid";
 import { POSE_TYPES } from "@/config/poses";
@@ -84,16 +86,73 @@ it("shows server-derived N/7 progress", async () => {
   expect(await screen.findByText("3/7 poses completed")).toBeInTheDocument();
 });
 
-it("allows selecting any incomplete slot regardless of order", async () => {
+it("does not allow selecting a pose later than the next-expected one", async () => {
   const user = userEvent.setup();
   mockedCaptureService.getCaptureSet.mockResolvedValue(buildCaptureSet());
 
   render(<CapturePoseGrid captureSetId="c1" questionnaireResponseId="q1" />);
 
   const smileTile = await screen.findByRole("button", { name: /^Smile/ });
+  expect(smileTile).toBeDisabled();
+  expect(smileTile).toHaveAttribute("title", "Complete Front Face first.");
+  expect(within(smileTile).getByText("Locked")).toBeInTheDocument();
   await user.click(smileTile);
 
-  expect(screen.getByRole("heading", { name: "Smile" })).toBeInTheDocument();
+  // Selection never moved off the initial next-expected pose (Front Face).
+  expect(screen.getByRole("heading", { name: "Front Face" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Smile" })).not.toBeInTheDocument();
+});
+
+it("allows selecting the next-expected pose", async () => {
+  const user = userEvent.setup();
+  mockedCaptureService.getCaptureSet.mockResolvedValue(
+    buildCaptureSet({
+      poses_completed: 1,
+      poses: {
+        ...buildCaptureSet().poses,
+        FRONT_FACE: {
+          status: "VALID",
+          capture_source: "upload",
+          rejection_reason: null,
+          validated_at: "2026-08-11T00:00:00Z",
+        },
+      },
+    }),
+  );
+
+  render(<CapturePoseGrid captureSetId="c1" questionnaireResponseId="q1" />);
+
+  const leftProfileTile = await screen.findByRole("button", { name: /^Left Profile/ });
+  expect(leftProfileTile).toBeEnabled();
+  await user.click(leftProfileTile);
+
+  expect(screen.getByRole("heading", { name: "Left Profile" })).toBeInTheDocument();
+});
+
+it("allows redoing an earlier already-valid pose", async () => {
+  const user = userEvent.setup();
+  mockedCaptureService.getCaptureSet.mockResolvedValue(
+    buildCaptureSet({
+      poses_completed: 1,
+      poses: {
+        ...buildCaptureSet().poses,
+        FRONT_FACE: {
+          status: "VALID",
+          capture_source: "upload",
+          rejection_reason: null,
+          validated_at: "2026-08-11T00:00:00Z",
+        },
+      },
+    }),
+  );
+
+  render(<CapturePoseGrid captureSetId="c1" questionnaireResponseId="q1" />);
+
+  const frontFaceTile = await screen.findByRole("button", { name: /^Front Face/ });
+  expect(frontFaceTile).toBeEnabled();
+  await user.click(frontFaceTile);
+
+  expect(screen.getByRole("heading", { name: "Front Face" })).toBeInTheDocument();
 });
 
 it("disables Start Analysis until all seven poses are valid", async () => {

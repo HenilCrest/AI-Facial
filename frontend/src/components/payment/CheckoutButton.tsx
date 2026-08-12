@@ -37,7 +37,7 @@ export function CheckoutButton({ facialAnalysisId }: CheckoutButtonProps) {
   }
 
   return (
-    <div className="max-lg:block max-lg:w-full">
+    <div className="flex flex-col max-lg:w-full">
       <Button className="max-lg:w-full" onClick={handleClick} disabled={isRedirecting}>
         {isRedirecting ? "Redirecting to checkout..." : "Unlock your full report"}
       </Button>

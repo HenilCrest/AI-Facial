@@ -31,6 +31,7 @@ from app.modules.user.dependencies import SESSION_COOKIE_NAME
 TEST_SECRET = "test-session-secret"
 
 VALID_COMPLETE_RESPONSES = {
+    "q_name": "Alex",
     "q_gender": "Male",
     "q_age_range": "25-34",
     "q_goal": "General curiosity",
@@ -90,17 +91,15 @@ class TestGetQuestionnaireDefinition:
         assert response.status_code == 200
         body = response.json()
         assert body["success"] is True
-        assert body["data"]["version"] == "2.0"
-        assert len(body["data"]["questions"]) == 23
-        assert body["data"]["questions"][0]["id"] == "q_gender"
+        assert body["data"]["version"] == "2.1"
+        assert len(body["data"]["questions"]) == 24
+        assert body["data"]["questions"][0]["id"] == "q_name"
         # No session cookie should be issued for this unauthenticated, static endpoint.
         assert SESSION_COOKIE_NAME not in response.cookies
 
 
 class TestSubmitQuestionnaireResponse:
-    def test_complete_valid_path_returns_201(
-        self, client: TestClient, db_session: Session
-    ) -> None:
+    def test_complete_valid_path_returns_201(self, client: TestClient, db_session: Session) -> None:
         _authenticate(client, db_session)
 
         response = client.post(
@@ -126,6 +125,7 @@ class TestSubmitQuestionnaireResponse:
         body = response.json()
         assert body["success"] is False
         assert body["errors"][0]["code"] == "QUESTION_NOT_ANSWERED"
+        assert body["errors"][0]["field"] == "q_name"
 
     def test_empty_responses_returns_422(self, client: TestClient, db_session: Session) -> None:
         _authenticate(client, db_session)

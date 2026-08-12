@@ -48,3 +48,17 @@ class QuestionnaireRepository:
         exists at all before deciding which to raise).
         """
         return self._db.get(QuestionnaireResponse, response_id)
+
+    def list_by_ids(self, response_ids: list[uuid.UUID]) -> list[QuestionnaireResponse]:
+        """Return the response rows whose ids are in `response_ids` (any order).
+
+        Used by the report list to resolve per-analysis subject names from
+        `responses["q_name"]` without N+1 lookups.
+        """
+        if not response_ids:
+            return []
+        return (
+            self._db.query(QuestionnaireResponse)
+            .filter(QuestionnaireResponse.id.in_(response_ids))
+            .all()
+        )

@@ -73,9 +73,7 @@ def _authenticate_as_new_user(client: TestClient, db_session: Session) -> uuid.U
     return user.id
 
 
-def _seed_analysis(
-    db_session: Session, user_id: uuid.UUID, *, is_unlocked: bool
-) -> FacialAnalysis:
+def _seed_analysis(db_session: Session, user_id: uuid.UUID, *, is_unlocked: bool) -> FacialAnalysis:
     response = QuestionnaireResponse(
         user_id=user_id, responses={"q_gender": "Female"}, completed_at=datetime.now(UTC)
     )

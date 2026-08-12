@@ -280,6 +280,259 @@ class TestSubmitPose:
         assert image_repo.get_slot(capture_set.id, "FRONT_FACE") is None
 
 
+class TestPoseOrderEnforcement:
+    """2026-08-11 client direction: poses must be captured in `POSE_TYPES`
+    order, starting from FRONT_FACE — overrides the previously-confirmed
+    "any order" requirement
+    (`docs/superpowers/specs/2026-08-11-pose-capture-order-design.md`).
+    """
+
+    def test_first_submission_must_be_front_face(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+
+        with pytest.raises(ConflictError) as exc_info:
+            service.submit_pose(
+                user.id,
+                capture_set.id,
+                "LEFT_PROFILE",
+                "upload",
+                make_image_bytes(400, 400, "JPEG"),
+                "image/jpeg",
+            )
+        assert exc_info.value.errors[0]["code"] == "POSE_OUT_OF_ORDER"
+        assert "Front Face" in str(exc_info.value)
+
+    def test_submitting_the_next_expected_pose_succeeds(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        db_session.flush()
+
+        result = service.submit_pose(
+            user.id,
+            capture_set.id,
+            "LEFT_PROFILE",
+            "upload",
+            make_image_bytes(400, 400, "JPEG"),
+            "image/jpeg",
+        )
+
+        assert result.status == "VALIDATING"
+
+    def test_skipping_ahead_past_the_next_expected_pose_is_rejected(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        db_session.flush()
+
+        with pytest.raises(ConflictError) as exc_info:
+            service.submit_pose(
+                user.id,
+                capture_set.id,
+                "RIGHT_45",  # skips LEFT_PROFILE and RIGHT_PROFILE
+                "upload",
+                make_image_bytes(400, 400, "JPEG"),
+                "image/jpeg",
+            )
+        assert exc_info.value.errors[0]["code"] == "POSE_OUT_OF_ORDER"
+        assert "Left Profile" in str(exc_info.value)
+
+    def test_retrying_the_next_expected_pose_after_rejection_is_allowed(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        """A REJECTED (not VALID) next-expected slot is still index 0 — its
+        own retry is a resubmission of the current step, not a skip-ahead."""
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference=None,
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "REJECTED"
+        db_session.flush()
+
+        result = service.submit_pose(
+            user.id,
+            capture_set.id,
+            "FRONT_FACE",
+            "upload",
+            make_image_bytes(400, 400, "JPEG"),
+            "image/jpeg",
+        )
+
+        assert result.status == "VALIDATING"
+
+    def test_redoing_an_earlier_valid_pose_resets_later_valid_slots(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        left = image_repo.create_slot(
+            capture_set.id,
+            "LEFT_PROFILE",
+            storage_reference="poses/left.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        left.status = "VALID"
+        db_session.flush()
+
+        result = service.submit_pose(
+            user.id,
+            capture_set.id,
+            "FRONT_FACE",
+            "upload",
+            make_image_bytes(400, 400, "JPEG"),
+            "image/jpeg",
+        )
+
+        assert result.status == "VALIDATING"
+        # LEFT_PROFILE was validated against the old FRONT_FACE photo —
+        # reset to PENDING (no row) rather than kept stale.
+        assert image_repo.get_slot(capture_set.id, "LEFT_PROFILE") is None
+
+    def test_redoing_an_earlier_pose_does_not_touch_earlier_siblings(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        left = image_repo.create_slot(
+            capture_set.id,
+            "LEFT_PROFILE",
+            storage_reference="poses/left.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        left.status = "VALID"
+        right = image_repo.create_slot(
+            capture_set.id,
+            "RIGHT_PROFILE",
+            storage_reference="poses/right.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        right.status = "VALID"
+        db_session.flush()
+
+        service.submit_pose(
+            user.id,
+            capture_set.id,
+            "LEFT_PROFILE",
+            "upload",
+            make_image_bytes(400, 400, "JPEG"),
+            "image/jpeg",
+        )
+
+        # FRONT_FACE (earlier than the redone pose) is untouched.
+        front_after = image_repo.get_slot(capture_set.id, "FRONT_FACE")
+        assert front_after is not None
+        assert front_after.status == "VALID"
+        # RIGHT_PROFILE (later than the redone pose) is reset.
+        assert image_repo.get_slot(capture_set.id, "RIGHT_PROFILE") is None
+
+    def test_redoing_an_earlier_pose_skips_a_later_slot_mid_validation(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        """The cascade reuses the same CAS-guarded delete `remove_pose` does
+        — a later slot mid-validation is superseded, never corrupted."""
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        left = image_repo.create_slot(
+            capture_set.id,
+            "LEFT_PROFILE",
+            storage_reference=None,
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        left.status = "VALIDATING"
+        db_session.flush()
+
+        result = service.submit_pose(
+            user.id,
+            capture_set.id,
+            "FRONT_FACE",
+            "upload",
+            make_image_bytes(400, 400, "JPEG"),
+            "image/jpeg",
+        )
+
+        assert result.status == "VALIDATING"
+        still_validating = image_repo.get_slot(capture_set.id, "LEFT_PROFILE")
+        assert still_validating is not None
+        assert still_validating.status == "VALIDATING"
+
+
 class TestGetPoseDetail:
     def test_untouched_slot_is_pending_with_no_validation(
         self, db_session: Session, tmp_path: Path
@@ -414,6 +667,76 @@ class TestRemovePose:
             service.remove_pose(user.id, capture_set.id, "FRONT_FACE")
         assert exc_info.value.errors[0]["code"] == "CAPTURE_SET_FROZEN"
 
+    def test_removing_an_earlier_valid_pose_resets_later_valid_slots(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        """2026-08-11 client direction: removing an earlier pose invalidates
+        later poses' cross-slot face-identity comparisons the same way
+        replacing one does — see `TestPoseOrderEnforcement`."""
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        left = image_repo.create_slot(
+            capture_set.id,
+            "LEFT_PROFILE",
+            storage_reference="poses/left.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        left.status = "VALID"
+        db_session.flush()
+
+        result = service.remove_pose(user.id, capture_set.id, "FRONT_FACE")
+
+        assert result.status == "PENDING"
+        assert image_repo.get_slot(capture_set.id, "FRONT_FACE") is None
+        assert image_repo.get_slot(capture_set.id, "LEFT_PROFILE") is None
+
+    def test_removing_an_earlier_pose_skips_a_later_slot_mid_validation(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        user = _make_user(db_session)
+        service = _make_service(db_session, tmp_path)
+        capture_set, _ = service.create_or_resume_capture_set(user.id)
+        image_repo = PoseImageRepository(db_session)
+        front = image_repo.create_slot(
+            capture_set.id,
+            "FRONT_FACE",
+            storage_reference="poses/front.jpg",
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        front.status = "VALID"
+        left = image_repo.create_slot(
+            capture_set.id,
+            "LEFT_PROFILE",
+            storage_reference=None,
+            mime_type="image/jpeg",
+            file_size_bytes=10,
+            capture_source="upload",
+        )
+        left.status = "VALIDATING"
+        db_session.flush()
+
+        result = service.remove_pose(user.id, capture_set.id, "FRONT_FACE")
+
+        assert result.status == "PENDING"
+        still_validating = image_repo.get_slot(capture_set.id, "LEFT_PROFILE")
+        assert still_validating is not None
+        assert still_validating.status == "VALIDATING"
+
 
 class TestRunValidationPipeline:
     """Phase 4's async validation pipeline entry point (P2-VAL-002–008)."""
@@ -480,7 +803,8 @@ class TestRunValidationPipeline:
         assert slot is not None
         assert slot.status == "REJECTED"
         assert slot.validation_details["overall_usable"] is False
-        assert "face_detected" in slot.rejection_reason
+        assert "face_detected" in slot.validation_details["rejection_reasons"]
+        assert "didn't pass our checks" in (slot.rejection_reason or "").lower()
         # A rejected photo is never uploaded to R2.
         assert slot.storage_reference is None
 
@@ -579,15 +903,23 @@ class TestRunValidationPipeline:
         assert front_slot is not None
         assert front_slot.status == "VALID"
 
-        smile = service.submit_pose(
-            user.id, capture_set.id, "SMILE", "upload", image_bytes, "image/jpeg"
+        # LEFT_PROFILE, not SMILE — the cross-slot duplicate check is
+        # pose-family-agnostic, and LEFT_PROFILE is the actual
+        # next-expected pose after FRONT_FACE under the fixed capture order.
+        left_profile = service.submit_pose(
+            user.id, capture_set.id, "LEFT_PROFILE", "upload", image_bytes, "image/jpeg"
         )
         service.run_validation_pipeline(
-            smile.pose_image_id, user.id, smile.clean_bytes, smile.mime_type, _VALIDATION_CONFIG
+            left_profile.pose_image_id,
+            user.id,
+            left_profile.clean_bytes,
+            left_profile.mime_type,
+            _VALIDATION_CONFIG,
         )
 
-        smile_slot = image_repo.get_slot(capture_set.id, "SMILE")
-        assert smile_slot is not None
-        assert smile_slot.status == "REJECTED"
-        assert "duplicate_photo" in smile_slot.rejection_reason
-        assert smile_slot.storage_reference is None
+        left_profile_slot = image_repo.get_slot(capture_set.id, "LEFT_PROFILE")
+        assert left_profile_slot is not None
+        assert left_profile_slot.status == "REJECTED"
+        assert "duplicate_photo" in left_profile_slot.validation_details["rejection_reasons"]
+        assert "didn't pass our checks" in (left_profile_slot.rejection_reason or "").lower()
+        assert left_profile_slot.storage_reference is None

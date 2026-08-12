@@ -35,7 +35,7 @@ class TestExtractPoseSignals:
         result = extract_pose_signals(pose_type, make_synthetic_face_bytes())
 
         assert result["pose_type"] == pose_type
-        assert set(result["values"]) == {
+        expected = {
             "brow_to_eye_gap_ratio",
             "interocular_distance_ratio",
             "eye_width_ratio",
@@ -48,6 +48,14 @@ class TestExtractPoseSignals:
             "face_width_to_height_ratio",
             "symmetry_score",
         }
+        # FRONT_FACE alone additionally carries `skin_symmetry_score`
+        # (`cv/skin_measurements.py`) — a pixel-based tone/texture
+        # comparison scoped to the one pose with the most consistent
+        # lighting/angle, not the geometric ratios every frontal-like pose
+        # shares.
+        if pose_type == "FRONT_FACE":
+            expected = expected | {"skin_symmetry_score"}
+        assert set(result["values"]) == expected
         assert all(isinstance(v, float) for v in result["values"].values())
 
     @pytest.mark.parametrize("pose_type", _PROFILE_POSES)
@@ -68,3 +76,22 @@ class TestExtractPoseSignals:
     def test_no_face_detected_raises_typed_cv_error(self) -> None:
         with pytest.raises((CVError, NoFaceDetectedError)):
             extract_pose_signals("FRONT_FACE", make_blank_image_bytes())
+
+    def test_skin_symmetry_failure_does_not_fail_front_faces_other_measurements(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A skin-sampling failure is caught locally (module docstring) —
+        FRONT_FACE's unrelated geometric measurements must still come
+        back, just without `skin_symmetry_score`."""
+        from app.modules.analysis.cv import phase2_extraction
+        from app.modules.analysis.cv.skin_measurements import SkinMeasurementError
+
+        def _always_fails(*_args: object, **_kwargs: object) -> float:
+            raise SkinMeasurementError("forced failure for this test")
+
+        monkeypatch.setattr(phase2_extraction, "compute_skin_symmetry", _always_fails)
+
+        result = extract_pose_signals("FRONT_FACE", make_synthetic_face_bytes())
+
+        assert "skin_symmetry_score" not in result["values"]
+        assert "jaw_width_ratio" in result["values"]

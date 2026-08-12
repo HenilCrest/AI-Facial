@@ -127,9 +127,7 @@ class TestSchemaValidationRejectsMalformedOutput:
             validate_response(raw)
 
     @pytest.mark.parametrize("missing_key", list(REQUIRED_FEATURE_KEYS))
-    def test_a_response_missing_any_single_feature_area_is_rejected(
-        self, missing_key: str
-    ) -> None:
+    def test_a_response_missing_any_single_feature_area_is_rejected(self, missing_key: str) -> None:
         """Every one of the 11 areas is individually load-bearing.
 
         A report page rendered from a missing area would be blank, so
@@ -155,9 +153,7 @@ class TestSchemaValidationRejectsMalformedOutput:
             ("a whitespace-only summary", {"summary": "   \n\t "}),
         ],
     )
-    def test_a_structurally_wrong_feature_area_is_rejected(
-        self, label: str, bad_area: Any
-    ) -> None:
+    def test_a_structurally_wrong_feature_area_is_rejected(self, label: str, bad_area: Any) -> None:
         content = _valid_content(eyes=bad_area)
 
         with pytest.raises(InvalidLLMResponseError):
@@ -349,9 +345,9 @@ class TestPromptConstructionIsDeterministic:
     ) -> None:
         responses = {"q_gender": "Female", "q_age_range": "25-34"}
 
-        assert build_prompt(measurements, responses).text == build_prompt(
-            measurements, responses
-        ).text
+        assert (
+            build_prompt(measurements, responses).text == build_prompt(measurements, responses).text
+        )
 
     def test_questionnaire_key_order_does_not_change_the_prompt(
         self, measurements: FacialMeasurements

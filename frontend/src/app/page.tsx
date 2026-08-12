@@ -1,5 +1,5 @@
 // Landing page (TASK-4.1 stub, restyled). Copy is grounded in the confirmed
-// user journey (PRD.md §5): questionnaire → photo upload → AI analysis → report.
+// user journey: questionnaire → seven-pose capture → AI analysis → report.
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { FaceWireframe } from "@/components/marketing/FaceWireframe";
@@ -11,8 +11,8 @@ const STEPS = [
     body: "A short, branching questionnaire personalizes the context behind your features.",
   },
   {
-    title: "Upload one photo",
-    body: "A guided checklist confirms lighting, angle, and framing before you submit.",
+    title: "Capture seven poses",
+    body: "A guided checklist walks you through front, profile, angle, smile, and top-of-head shots.",
   },
   {
     title: "Get your report",
@@ -93,8 +93,8 @@ export default function Home() {
                 measured precisely.
               </h1>
               <p className="hero__subhead text-lg max-lg:text-md font-normal leading-[1.55] text-[rgba(250,250,250,0.58)] max-w-[38ch] m-0">
-                Answer a short questionnaire, upload one photo, and get a structured analysis of
-                your facial features — no clinic visit required.
+                Answer a short questionnaire, capture seven guided poses, and get a structured
+                analysis of your facial features — no clinic visit required.
               </p>
               <div className="hero__actions flex items-center gap-lg flex-wrap mt-sm [&>*]:max-w-full max-lg:w-full max-[480px]:flex-col max-[480px]:items-stretch max-[480px]:gap-md">
                 <StartAnalysisCta />
@@ -120,7 +120,7 @@ export default function Home() {
         <MeasureStrip />
       </section>
 
-      <section className="px-sm md:px-md py-xl md:py-2xl lg:py-3xl" id="how-it-works">
+      <section className="px-sm md:px-md py-lg md:py-xl lg:py-2xl" id="how-it-works">
         <div className="max-w-[1120px] mx-auto">
           <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate mb-sm">
             How it works

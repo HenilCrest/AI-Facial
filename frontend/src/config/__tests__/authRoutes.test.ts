@@ -8,6 +8,7 @@ import {
 describe("isProtectedPath", () => {
   it.each([
     "/questionnaire",
+    "/capture",
     "/upload",
     "/analysis",
     "/analysis/abc-123",
@@ -36,6 +37,7 @@ describe("isAllowedRedirectPath", () => {
   it.each([
     "/questionnaire",
     "/dashboard",
+    "/capture",
     "/upload",
     "/analysis",
     "/analysis/abc-123",

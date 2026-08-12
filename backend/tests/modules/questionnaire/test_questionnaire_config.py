@@ -14,11 +14,11 @@ from app.modules.questionnaire.config import (
 )
 
 
-def test_definition_has_a_version_field_and_23_questions() -> None:
+def test_definition_has_a_version_field_and_24_questions() -> None:
     definition = get_questionnaire_definition()
 
-    assert definition["version"] == "2.0"
-    assert len(definition["questions"]) == 23
+    assert definition["version"] == "2.1"
+    assert len(definition["questions"]) == 24
 
 
 def test_every_question_id_is_unique() -> None:
@@ -46,8 +46,17 @@ def test_every_show_if_question_reference_resolves_to_a_known_question_id() -> N
                 assert referenced in questions_by_id
 
 
-def test_first_question_id_is_gender() -> None:
-    assert get_first_question_id() == "q_gender"
+def test_first_question_id_is_name() -> None:
+    assert get_first_question_id() == "q_name"
+
+
+def test_name_question_is_required_text_with_max_length() -> None:
+    questions_by_id = get_questions_by_id()
+
+    question = questions_by_id["q_name"]
+    assert question["type"] == "text"
+    assert question["required"] is True
+    assert question["max_length"] == 80
 
 
 def test_last_question_is_terminal() -> None:

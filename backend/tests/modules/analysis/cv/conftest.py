@@ -32,10 +32,43 @@ def _encode(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def make_synthetic_face_bytes(size: int = 400) -> bytes:
-    """A single procedurally-drawn face, reliably detected as exactly one face."""
+def make_synthetic_face_bytes(size: int = 400, marker_index: int | None = None) -> bytes:
+    """A single procedurally-drawn face, reliably detected as exactly one face.
+
+    `marker_index` defaults to `None` (no marker) so every existing caller
+    is unaffected — pass a distinct small integer when a test needs several
+    *perceptually distinguishable* synthetic faces (e.g. to avoid tripping
+    the cross-slot duplicate-photo check in `capture/pose_validation.py`,
+    which several calls with identical defaults would otherwise trip, being
+    byte-for-byte identical). Stamps a solid white marker block at a
+    position derived from `marker_index`, well outside the face region,
+    near the image's bottom edge. White, specifically — verified
+    empirically (not just plausible-sounding): this fixture's background
+    is already close to the whole image's own mean brightness that
+    `_compute_average_hash` thresholds against, so a *black* marker mostly
+    lands on the same "below mean" side the background already voted for
+    and barely moves the hash at all, while a white one reliably flips
+    every cell it covers to "above mean" — pairwise Hamming distance across
+    all 7 marker positions measured >=12 (well past `duplicate_hash_max_distance`'s
+    default of 8) for white, vs. 0-2 for black.
+    """
     image = Image.new("RGB", (size, size), (200, 180, 160))
-    _draw_face(ImageDraw.Draw(image), size // 2, size // 2)
+    cx = cy = size // 2
+    _draw_face(ImageDraw.Draw(image), cx, cy)
+    if marker_index is not None:
+        # `_draw_face`'s bounding box is always [cx-100, cy-130, cx+100,
+        # cy+130] — a strip pinned to the image's bottom edge (below
+        # cy+130, for size >= 400) never overlaps it. Each `marker_index`
+        # gets its own non-overlapping slot along that strip, large enough
+        # (relative to `_compute_average_hash`'s 16x16 downsampling) to
+        # reliably flip several hash bits — a small marker could downsample
+        # away almost entirely and fail to move the hash at all.
+        draw = ImageDraw.Draw(image)
+        strip_top = min(cy + 132, size - 10)
+        spacing = max((size - 4) // 7, 16)
+        slot_width = max(spacing - 4, 12)
+        x0 = marker_index * spacing
+        draw.rectangle([x0, strip_top, x0 + slot_width, size - 2], fill=(255, 255, 255))
     return _encode(image)
 
 

@@ -73,7 +73,9 @@ describe("Header", () => {
     expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
   });
 
-  it("renders nothing auth-dependent while the session is still loading", () => {
+  it("shows Sign in / Sign up while the session is still loading (guest chrome)", async () => {
+    // Avoid waiting forever on a hung `/auth/me` — guest links appear as
+    // soon as we've mounted with `user: null`, then swap if a session arrives.
     rtlRender(
       <SessionProvider value={{ user: null, isLoading: true, error: null }}>
         <Header />
@@ -82,7 +84,8 @@ describe("Header", () => {
 
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "How it works" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/signin");
+    expect(screen.getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup");
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
   });
 

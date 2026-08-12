@@ -55,7 +55,7 @@ class _FakeAnalysisRepositoryReturningNone:
 
 def _seed_pending_payment(
     db_session: Session, checkout_session_id: str
-) -> tuple[uuid.UUID, object]:
+) -> tuple[uuid.UUID, PaymentRepository]:
     user = User()
     db_session.add(user)
     db_session.flush()
@@ -115,4 +115,5 @@ class TestApplySuccessWithMissingAnalysis:
         handler.handle(payload=b"{}", signature_header="sig")
 
         payment = payment_repository.get_by_id(payment_id)
+        assert payment is not None
         assert payment.status == "failed"

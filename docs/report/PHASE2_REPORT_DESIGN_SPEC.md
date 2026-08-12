@@ -205,6 +205,11 @@ The chart is a **presentation layer over the already-computed `feature_scores` o
 
 🔴 **Open, per `PHASE2_SCORING_SPEC.md` §20:** whether the chart always shows a fixed set of axes (with non-scorable/insufficient-evidence axes rendered in a clearly non-numeric "unavailable" state) or dynamically renders only the currently-applicable axes is not settled upstream, and is not resolved here. 🔵 **One candidate direction, offered as a starting point rather than a strong recommendation:** a stable, consistent axis identity across reports has UX value for pattern recognition (`REPORT_DESIGN_SPEC.md` §7.6's "same template every time" principle) — but this preference for stable feature identity **must never override scoring correctness**. If the finalized scoring methodology determines that a fixed axis set would misrepresent which features are genuinely evaluated, the fixed-axis approach must yield to whatever chart shape correctly reflects `PHASE2_SCORING_SPEC.md`'s eventual determination. This remains an open design choice (§26), not a settled decision.
 
+✅ **2026-08-11 client direction — operative answer to the above, for this chart only:** the client reviewed this open question directly and chose the dynamic-axes direction: the radar chart (web and PDF) now renders **only** the axes where `scoring_status == "scorable_with_score"` for that specific analysis, computed per-render (not a hardcoded feature list) — a non-scorable or insufficient-evidence feature is omitted from the chart entirely rather than shown with the §7.4 hollow-marker treatment. See `docs/superpowers/specs/2026-08-11-report-radar-chart-restyle-design.md` for the full record of this decision. This narrows §7.4 below (chart-rendering scope only) and does **not**:
+- resolve `PHASE2_SCORING_SPEC.md` §26/§20's upstream open question at the requirements-spec level (a future scoring-methodology decision could still revisit this for the underlying finalized feature set);
+- resolve BLK-17 (`PHASE2_TASKS.md` §25 — non-scorable/insufficient-evidence presentation *wording*), which is a separate, still-open item and is untouched by this change;
+- change how a non-scorable feature is presented anywhere else in the report — feature **sections** (§10, per-feature narrative content) still render every one of the eleven features with its existing non-numeric state (`FeatureScoreSlot.tsx` / `_score_status_text`) exactly as this document already specifies. Only the radar chart's own axis inclusion changed.
+
 ### 7.3 Score and Label Representation
 
 - Axis labels use full feature-area names (Hair, Brows, Eyes, Nose, Cheeks, Jaw, Lips, Chin, Skin, Neck, Ears), never abbreviations — unchanged Phase 1 rule (`REPORT_DESIGN_SPEC.md` §11).
@@ -213,16 +218,20 @@ The chart is a **presentation layer over the already-computed `feature_scores` o
 
 ### 7.4 Non-Scorable and Insufficient-Evidence Handling
 
-**Hard rule, directly enforcing `PHASE2_SCORING_SPEC.md` §16 and §20:** a feature with `score: null` must never render as a `0` vertex on the polygon, and no synthetic or estimated value may be substituted to fill that axis — not even a "neutral midpoint" value — since any plotted number would misrepresent an absence of evidence as a measurement. 🔵 **Design treatment:** an axis with no numeric score is shown as a visually distinct, explicitly non-numeric marker — e.g., a dashed/hollow point paired with a small non-numeric label ("Analysis only" for structurally non-scorable, "Insufficient evidence" for per-instance — exact copy 🔴 open per §26) — never plotted at the chart's origin (which would visually read as the worst possible score) and never plotted at any other numeric-looking position.
+**Hard rule, directly enforcing `PHASE2_SCORING_SPEC.md` §16 and §20:** a feature with `score: null` must never render as a `0` vertex on the polygon, and no synthetic or estimated value may be substituted to fill that axis — not even a "neutral midpoint" value — since any plotted number would misrepresent an absence of evidence as a measurement. This still holds without exception.
+
+✅ **2026-08-11 client direction (radar chart only — see §7.2):** rather than the dashed/hollow-marker treatment described below, a feature with no numeric score for this analysis is omitted from the chart's axes entirely. The dashed/hollow marker treatment below is retained here as design history / the prior default, and still governs how a non-scorable feature is presented in feature **sections** (§10) elsewhere in the report — it no longer applies to the radar chart itself.
+
+🔵 **Design treatment (superseded for the radar chart, still applicable to §10 feature sections):** an axis/section with no numeric score is shown as a visually distinct, explicitly non-numeric marker — e.g., a dashed/hollow point paired with a small non-numeric label ("Analysis only" for structurally non-scorable, "Insufficient evidence" for per-instance — exact copy 🔴 open per §26) — never plotted at the chart's origin (which would visually read as the worst possible score) and never plotted at any other numeric-looking position.
 
 ### 7.5 Tooltip / Legend / PDF / Mobile Behavior
 
 | Surface | Behavior |
 |---|---|
 | **Web (interactive)** | Hovering/tapping an axis point surfaces the feature name, score, and confidence label in a small tooltip; unavailable axes show their non-numeric state and a short explanatory microcopy on interaction |
-| **PDF (static)** | No interactivity; every axis's value (or unavailable state) is shown as a permanent adjacent label, since there is no hover affordance in print — kept together with its legend per the unbreakable-unit rule (`REPORT_DESIGN_SPEC.md` §17, item 2) |
-| **Mobile** | Chart scales down; axis label text must remain legible at the accessible minimum size (§15 of Phase 1 spec) — if eleven labels become too dense at narrow widths, 🔵 recommend a compact label style (short feature icon + name on tap) rather than truncating names, since truncation was never a pattern used elsewhere in this system |
-| **Accessibility fallback** | A text/tabular equivalent of the chart's data (feature name → score/unavailable-state → confidence) is always available alongside the visual, per Phase 1's existing accessibility requirement that "every chart requires an accessible text-equivalent summary of its data" (`REPORT_DESIGN_SPEC.md` §15) |
+| **PDF (static)** | No interactivity; every plotted axis's value is shown as a permanent adjacent label, since there is no hover affordance in print — kept together with its legend per the unbreakable-unit rule (`REPORT_DESIGN_SPEC.md` §17, item 2). Per the 2026-08-11 direction (§7.2/§7.4), only scorable axes are plotted, so there is no unavailable-state label to show here anymore |
+| **Mobile** | Chart scales down; axis label text must remain legible at the accessible minimum size (§15 of Phase 1 spec) — if labels become too dense at narrow widths, 🔵 recommend a compact label style (short feature icon + name on tap) rather than truncating names, since truncation was never a pattern used elsewhere in this system |
+| **Accessibility fallback** | A text/tabular equivalent of the chart's data (feature name → score → confidence) is always available alongside the visual, per Phase 1's existing accessibility requirement that "every chart requires an accessible text-equivalent summary of its data" (`REPORT_DESIGN_SPEC.md` §15). Per the 2026-08-11 direction, this mirrors the same scorable-only set the visual chart now shows — never a superset, so a screen-reader user and a sighted user get the same information |
 
 ### 7.6 Explicit Non-Scoring Statement
 
@@ -387,6 +396,10 @@ The design must render correctly for every combination:
 ### 12.3 Never Blocking
 
 Derived-asset absence must never block report generation, PDF generation, payment unlock, or feature-section rendering — this is an API-level guarantee (§19.1 above) that this design must not accidentally violate by, for example, designing a layout that assumes a fixed number of evidence tiles per section.
+
+### 12.4 Annotation Legend Caption
+
+✅ **2026-08-11 client direction:** the annotation overlay (`cv/derived_evidence.py`'s single-accent-color circle-and-line marker, §3.8/§10) had no explanation anywhere in the report of what its marks meant. An annotation-type asset (never a crop-type asset) now carries one additional caption line beneath its existing category badge/source-pose caption: "The circle marks a measurement point; the line marks the measurement span between two points." — same wording on web (`DerivedEvidence.tsx`) and PDF (`pdf_generator.py`'s `_ANNOTATION_LEGEND_TEXT`), and kept in the same unbreakable layout unit as its image (§17 item 2). This is caption copy, not a change to the overlay image itself or to the overlay's deliberate no-arrowhead design (§3.8's "reads only as 'measurement span,' never as a 'pointer'/'correction' gesture" still holds).
 
 ---
 

@@ -107,6 +107,20 @@ describe("QuestionStep (multi_select)", () => {
     expect(screen.getByRole("button", { name: "Hair" })).toBeEnabled();
   });
 
+  it("shows a multi-select cap hint with the live selection count", () => {
+    render(
+      <QuestionStep
+        question={CAPPED_MULTI_SELECT_QUESTION}
+        value={["Hair", "Brows"]}
+        onChange={jest.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/You can select more than one — choose up to 2 \(2 selected\)/i),
+    ).toBeInTheDocument();
+  });
+
   it("still allows deselecting a selected option at the cap", async () => {
     const user = userEvent.setup();
     const onChange = jest.fn();

@@ -5,6 +5,9 @@ mocked, never live — `httpx.post` is monkeypatched to a stub transport
 rather than hitting a real (or absent) Ollama instance.
 """
 
+from collections.abc import Callable
+from typing import Any
+
 import httpx
 import pytest
 
@@ -17,9 +20,11 @@ from app.modules.analysis.ai.llm_client import (
 
 RUNTIME_URL = "http://localhost:11434"
 
+_Handler = Callable[[str, dict[str, Any], float], httpx.Response]
 
-def _patch_post(monkeypatch: pytest.MonkeyPatch, handler) -> None:
-    def fake_post(url: str, json: dict, timeout: float) -> httpx.Response:
+
+def _patch_post(monkeypatch: pytest.MonkeyPatch, handler: _Handler) -> None:
+    def fake_post(url: str, json: dict[str, Any], timeout: float) -> httpx.Response:
         return handler(url, json, timeout)
 
     monkeypatch.setattr(httpx, "post", fake_post)
@@ -27,7 +32,7 @@ def _patch_post(monkeypatch: pytest.MonkeyPatch, handler) -> None:
 
 class TestGenerate:
     def test_returns_the_response_text_on_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             assert url == f"{RUNTIME_URL}/api/generate"
             assert json_body["prompt"] == "hello"
             assert json_body["stream"] is False
@@ -46,7 +51,7 @@ class TestGenerate:
     def test_sends_the_configured_model_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
         captured = {}
 
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             captured["model"] = json_body["model"]
             return httpx.Response(200, json={"response": "{}"})
 
@@ -58,7 +63,7 @@ class TestGenerate:
         assert captured["model"] == "custom-model"
 
     def test_timeout_raises_llm_timeout_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             raise httpx.ReadTimeout("timed out", request=httpx.Request("POST", url))
 
         _patch_post(monkeypatch, handler)
@@ -70,7 +75,7 @@ class TestGenerate:
     def test_connection_failure_raises_llm_unavailable_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             raise httpx.ConnectError("connection refused", request=httpx.Request("POST", url))
 
         _patch_post(monkeypatch, handler)
@@ -80,7 +85,7 @@ class TestGenerate:
             client.generate("hello")
 
     def test_non_200_status_raises_llm_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             return httpx.Response(500, json={"error": "internal error"})
 
         _patch_post(monkeypatch, handler)
@@ -90,7 +95,7 @@ class TestGenerate:
             client.generate("hello")
 
     def test_missing_response_field_raises_llm_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             return httpx.Response(200, json={"unexpected": "shape"})
 
         _patch_post(monkeypatch, handler)
@@ -100,7 +105,7 @@ class TestGenerate:
             client.generate("hello")
 
     def test_non_json_body_raises_llm_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def handler(url, json_body, timeout):
+        def handler(url: str, json_body: dict[str, Any], timeout: float) -> httpx.Response:
             return httpx.Response(200, content=b"not json")
 
         _patch_post(monkeypatch, handler)

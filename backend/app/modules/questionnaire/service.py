@@ -27,8 +27,7 @@ from app.modules.questionnaire.repository import QuestionnaireRepository
 
 _ERROR_MESSAGES: dict[str, str] = {
     "QUESTION_NOT_ANSWERED": (
-        "Please answer every question on your path through the questionnaire "
-        "before submitting."
+        "Please answer every question on your path through the questionnaire " "before submitting."
     ),
     "INVALID_OPTION": "One of your answers isn't a valid option for that question.",
     "INVALID_ANSWER_TYPE": "One of your answers is in an unexpected format.",
@@ -100,6 +99,9 @@ class QuestionnaireService:
             qid = question["id"]
             answer = responses.get(qid)
             is_present = answer is not None and not (isinstance(answer, list) and not answer)
+            # Required text answers must be non-blank after trim (e.g. `q_name`).
+            if isinstance(answer, str) and not answer.strip():
+                is_present = False
 
             if not is_present:
                 if completed and question["required"] and _is_shown(question, responses):
@@ -173,7 +175,7 @@ def _validate_answer_value(
             # pass; see `tests/security/test_input_validation_edge_cases.py`.
             return {"field": qid, "code": "INVALID_ANSWER_TYPE"}
         max_length = question.get("max_length")
-        if max_length is not None and len(answer) > max_length:
+        if max_length is not None and len(answer.strip()) > max_length:
             return {"field": qid, "code": "TEXT_TOO_LONG"}
         return None
 

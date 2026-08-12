@@ -99,7 +99,7 @@ def _make_service(
         questionnaire_repository=QuestionnaireRepository(db_session),
         image_repository=UploadedImageRepository(db_session),
         storage=FakeStorage(image_bytes),
-        llm_client=llm_client,  # type: ignore[arg-type]
+        llm_client=llm_client,
         retry_backoff_seconds=0.0,
         retry_sleep=lambda _seconds: None,
     )
@@ -114,6 +114,7 @@ class TestRunPipelineFullSuccessPath:
         service.run_pipeline(analysis_id)
 
         analysis = repository.get_by_id(analysis_id)
+        assert analysis is not None
         assert analysis.status == "completed"
         assert analysis.measurements is not None
         assert analysis.analysis_content is not None
@@ -129,6 +130,7 @@ class TestRunPipelineCvStageFailure:
         service.run_pipeline(analysis_id)
 
         analysis = repository.get_by_id(analysis_id)
+        assert analysis is not None
         assert analysis.status == "failed"
         assert analysis.measurements is None
         assert analysis.analysis_content is None
@@ -147,6 +149,7 @@ class TestRunPipelineLlmStageFailureThenRetrySuccess:
         service.run_pipeline(analysis_id)
 
         analysis = repository.get_by_id(analysis_id)
+        assert analysis is not None
         assert analysis.status == "completed"
         assert llm_client.call_count == 2
 
@@ -160,9 +163,7 @@ class _FakeQuestionnaireRepositoryReturningNone:
 
 
 class TestRunPipelineMissingQuestionnaireResponse:
-    def test_marks_failed_instead_of_getting_stuck_in_processing(
-        self, db_session: Session
-    ) -> None:
+    def test_marks_failed_instead_of_getting_stuck_in_processing(self, db_session: Session) -> None:
         analysis_id, repository = _make_pending_analysis(db_session)
         llm_client = FakeLLMClient([])
         service = AnalysisService(
@@ -170,7 +171,7 @@ class TestRunPipelineMissingQuestionnaireResponse:
             questionnaire_repository=_FakeQuestionnaireRepositoryReturningNone(),  # type: ignore[arg-type]
             image_repository=UploadedImageRepository(db_session),
             storage=FakeStorage(make_synthetic_face_bytes()),
-            llm_client=llm_client,  # type: ignore[arg-type]
+            llm_client=llm_client,
             retry_backoff_seconds=0.0,
             retry_sleep=lambda _seconds: None,
         )
@@ -178,6 +179,7 @@ class TestRunPipelineMissingQuestionnaireResponse:
         service.run_pipeline(analysis_id)
 
         analysis = repository.get_by_id(analysis_id)
+        assert analysis is not None
         assert analysis.status == "failed"
         assert llm_client.call_count == 0
 
@@ -194,6 +196,7 @@ class TestRunPipelineLlmStageDoubleFailure:
         service.run_pipeline(analysis_id)
 
         analysis = repository.get_by_id(analysis_id)
+        assert analysis is not None
         assert analysis.status == "failed"
         assert analysis.measurements is None
         assert analysis.analysis_content is None
@@ -209,7 +212,7 @@ def _empty_service(db_session: Session) -> AnalysisService:
         questionnaire_repository=QuestionnaireRepository(db_session),
         image_repository=UploadedImageRepository(db_session),
         storage=FakeStorage(b""),
-        llm_client=FakeLLMClient([]),  # type: ignore[arg-type]
+        llm_client=FakeLLMClient([]),
     )
 
 

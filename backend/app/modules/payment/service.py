@@ -69,7 +69,8 @@ class PaymentService:
         # that shouldn't open a new Stripe session.
         if analysis.status in {"processing", "failed"}:
             raise ConflictError(
-                "This analysis cannot be paid for in its current state. Please start a new analysis."
+                "This analysis cannot be paid for in its current state. "
+                "Please start a new analysis."
             )
         if self._payment_repository.has_succeeded_payment(analysis.id):
             raise ConflictError("This analysis has already been paid for.")

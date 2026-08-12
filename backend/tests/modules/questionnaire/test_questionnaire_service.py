@@ -20,6 +20,7 @@ from app.modules.questionnaire.service import QuestionnaireService
 # only q_concern_detail_1 is required, and every Yes/No gate answered "No"
 # so no conditional detail question is required either.
 VALID_MINIMAL_RESPONSES: dict[str, Any] = {
+    "q_name": "Alex",
     "q_gender": "Male",
     "q_age_range": "25-34",
     "q_goal": "General curiosity",
@@ -59,7 +60,7 @@ class _FakeQuestionnaireRepository:
 
 
 def _service() -> QuestionnaireService:
-    return QuestionnaireService(_FakeQuestionnaireRepository())
+    return QuestionnaireService(_FakeQuestionnaireRepository())  # type: ignore[arg-type]
 
 
 def test_a_complete_minimal_path_is_accepted_and_sets_completed_at() -> None:
@@ -89,10 +90,18 @@ def test_missing_required_question_is_rejected_when_completed() -> None:
     assert exc_info.value.errors == [{"field": "q_skin_type", "code": "QUESTION_NOT_ANSWERED"}]
 
 
+def test_blank_name_is_rejected_when_completed() -> None:
+    responses = dict(VALID_MINIMAL_RESPONSES)
+    responses["q_name"] = "   "
+
+    with pytest.raises(ValidationError) as exc_info:
+        _service().submit_response(uuid.uuid4(), responses, completed=True)
+
+    assert exc_info.value.errors == [{"field": "q_name", "code": "QUESTION_NOT_ANSWERED"}]
+
+
 def test_in_progress_save_does_not_require_full_completeness() -> None:
-    response = _service().submit_response(
-        uuid.uuid4(), {"q_gender": "Male"}, completed=False
-    )
+    response = _service().submit_response(uuid.uuid4(), {"q_gender": "Male"}, completed=False)
 
     assert response.completed_at is None
 
@@ -210,9 +219,7 @@ class TestAnswerValidation:
 
         with pytest.raises(ValidationError) as exc_info:
             _service().submit_response(uuid.uuid4(), responses, completed=True)
-        assert exc_info.value.errors == [
-            {"field": "q_lifestyle_habits", "code": "INVALID_OPTION"}
-        ]
+        assert exc_info.value.errors == [{"field": "q_lifestyle_habits", "code": "INVALID_OPTION"}]
 
     def test_too_many_selections_on_concern_areas_is_rejected(self) -> None:
         responses = dict(VALID_MINIMAL_RESPONSES)
@@ -233,9 +240,7 @@ class TestAnswerValidation:
 
         with pytest.raises(ValidationError) as exc_info:
             _service().submit_response(uuid.uuid4(), responses, completed=True)
-        assert exc_info.value.errors == [
-            {"field": "q_additional_context", "code": "TEXT_TOO_LONG"}
-        ]
+        assert exc_info.value.errors == [{"field": "q_additional_context", "code": "TEXT_TOO_LONG"}]
 
     def test_additional_context_at_exactly_300_characters_is_accepted(self) -> None:
         responses = dict(VALID_MINIMAL_RESPONSES)
@@ -250,9 +255,7 @@ class TestAnswerValidation:
 
         with pytest.raises(ValidationError) as exc_info:
             _service().submit_response(uuid.uuid4(), responses, completed=True)
-        assert exc_info.value.errors == [
-            {"field": "q_skin_type", "code": "INVALID_ANSWER_TYPE"}
-        ]
+        assert exc_info.value.errors == [{"field": "q_skin_type", "code": "INVALID_ANSWER_TYPE"}]
 
     def test_wrong_shape_for_multi_select_is_rejected(self) -> None:
         responses = dict(VALID_MINIMAL_RESPONSES)
@@ -284,7 +287,7 @@ class TestAnswerValidation:
 
 
 def test_repeat_submission_creates_a_new_row_not_an_update() -> None:
-    service = QuestionnaireService(_FakeQuestionnaireRepository())
+    service = QuestionnaireService(_FakeQuestionnaireRepository())  # type: ignore[arg-type]
     user_id = uuid.uuid4()
 
     first = service.submit_response(user_id, {"q_gender": "Male"}, completed=False)
@@ -295,7 +298,7 @@ def test_repeat_submission_creates_a_new_row_not_an_update() -> None:
 
 def test_owner_can_retrieve_their_response() -> None:
     repo = _FakeQuestionnaireRepository()
-    service = QuestionnaireService(repo)
+    service = QuestionnaireService(repo)  # type: ignore[arg-type]
     user_id = uuid.uuid4()
     created = service.submit_response(user_id, {"q_gender": "Male"}, completed=False)
 
@@ -306,7 +309,7 @@ def test_owner_can_retrieve_their_response() -> None:
 
 def test_non_owner_gets_forbidden() -> None:
     repo = _FakeQuestionnaireRepository()
-    service = QuestionnaireService(repo)
+    service = QuestionnaireService(repo)  # type: ignore[arg-type]
     owner_id = uuid.uuid4()
     created = service.submit_response(owner_id, {"q_gender": "Male"}, completed=False)
 

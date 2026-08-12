@@ -94,9 +94,7 @@ class TestCheckoutWhenStripeRejectsTheCall:
         with pytest.raises(BadRequestError, match="STRIPE_SECRET_KEY"):
             service.create_checkout(analysis.user_id, analysis.id)
 
-    def test_a_generic_stripe_error_surfaces_a_retryable_message(
-        self, db_session: Session
-    ) -> None:
+    def test_a_generic_stripe_error_surfaces_a_retryable_message(self, db_session: Session) -> None:
         analysis = _seed_analysis(db_session)
         service = self._service(
             db_session,
@@ -122,9 +120,7 @@ class TestCheckoutWhenStripeRejectsTheCall:
             service.create_checkout(analysis.user_id, analysis.id)
 
         assert PaymentRepository(db_session).has_succeeded_payment(analysis.id) is False
-        remaining = (
-            db_session.query(FacialAnalysis).filter(FacialAnalysis.id == analysis.id).one()
-        )
+        remaining = db_session.query(FacialAnalysis).filter(FacialAnalysis.id == analysis.id).one()
         assert remaining.is_unlocked is False
 
 

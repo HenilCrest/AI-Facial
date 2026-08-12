@@ -8,7 +8,11 @@ import type { QuestionDefinition, QuestionnaireAnswer } from "./questionnaireSer
 
 export function isAnswered(answer: QuestionnaireAnswer | undefined): boolean {
   if (answer === undefined) return false;
-  return Array.isArray(answer) ? answer.length > 0 : true;
+  if (Array.isArray(answer)) return answer.length > 0;
+  // Required text (e.g. `q_name`) must be non-blank; optional text still
+  // advances via `!required || isAnswered(...)` in QuestionnaireForm.
+  if (typeof answer === "string") return answer.trim().length > 0;
+  return true;
 }
 
 function resolveConcernArea(
@@ -67,7 +71,7 @@ export function effectiveText(
   return area ? question.text.replace("{area}", area) : question.text;
 }
 
-/** Walks the fixed 23-question sequence (`config.py`'s module docstring: no
+/** Walks the fixed question sequence (`config.py`'s module docstring: no
  * real per-answer branching, only `show_if` skips) to find the next question
  * to display, skipping any whose `show_if` doesn't hold. */
 export function findNextVisibleQuestion(

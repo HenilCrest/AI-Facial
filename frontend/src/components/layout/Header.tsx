@@ -23,7 +23,11 @@ export function Header() {
 
   const hidePrimaryNav = isAnalysisFocusPath(pathname);
   const isHomePage = pathname === "/";
-  const sessionReady = hasMounted && !isLoading;
+  // Guest auth links render as soon as we've mounted (user is null while
+  // `/auth/me` is in flight). Waiting for `!isLoading` hid Sign In/Sign Up
+  // entirely whenever the backend hung — the home CTA has the same dependency.
+  const showSignedIn = hasMounted && Boolean(user);
+  const showSignedOut = hasMounted && !user;
 
   async function handleSignOut(): Promise<void> {
     try {
@@ -64,7 +68,7 @@ export function Header() {
               >
                 How it works
               </Link>
-              {sessionReady && user && (
+              {showSignedIn && (
                 <Link
                   href="/dashboard"
                   className="site-header__link text-sm text-slate no-underline whitespace-nowrap hover:text-ink"
@@ -74,16 +78,17 @@ export function Header() {
               )}
             </>
           )}
-          {sessionReady && user && (
+          {showSignedIn && (
             <button
               type="button"
               onClick={handleSignOut}
               className="group inline-flex items-center justify-center gap-sm rounded-full border border-transparent font-medium cursor-pointer transition duration-150 ease-in-out bg-bloom text-white enabled:hover:bg-bloom-hover px-md py-xs text-sm max-sm:px-md"
+              disabled={isLoading}
             >
               Sign out
             </button>
           )}
-          {sessionReady && !user && (
+          {showSignedOut && (
             <>
               <Link
                 href="/signin"

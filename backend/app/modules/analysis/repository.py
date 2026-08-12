@@ -23,6 +23,17 @@ class AnalysisAlreadyCompletedError(Exception):
     """Raised when a caller attempts to mutate a locked (`completed`) row."""
 
 
+class AnalysisAlreadyScoredError(Exception):
+    """Raised when a caller attempts to re-run scoring on an already-scored row.
+
+    P2-SCORE-008: no scheduled job, trigger, or endpoint may silently
+    recalculate/overwrite a previously-written `scoring_version`/
+    `overall_score`/`feature_scores` — a user wanting a newer methodology
+    must start a new analysis, not have this one's fields mutated
+    (`PHASE2_DATABASE.md` §11, `PHASE2_SCORING_SPEC.md` §23-§24).
+    """
+
+
 class FacialAnalysisRepository:
     """Data access for the `facial_analyses` table."""
 
@@ -60,6 +71,19 @@ class FacialAnalysisRepository:
         questionnaire and upload repositories.
         """
         return self._db.get(FacialAnalysis, analysis_id)
+
+    def get_by_pose_capture_set_id(self, pose_capture_set_id: uuid.UUID) -> FacialAnalysis | None:
+        """Return the analysis frozen from `pose_capture_set_id`, or `None` (P2-API-007).
+
+        At most one row can ever match — `ix_facial_analyses_pose_capture_set_id_unique`
+        (P2-DB-009) — backing the Phase 2 Start Analysis idempotent-replay
+        path (`PHASE2_API_SPEC.md` §12.2).
+        """
+        return (
+            self._db.query(FacialAnalysis)
+            .filter(FacialAnalysis.pose_capture_set_id == pose_capture_set_id)
+            .one_or_none()
+        )
 
     def list_by_user(
         self, user_id: uuid.UUID, page: int, page_size: int
@@ -137,6 +161,108 @@ class FacialAnalysisRepository:
         self._db.commit()
         return analysis
 
+    def save_phase2_cv_results(
+        self,
+        analysis: FacialAnalysis,
+        *,
+        measurements: Mapping[str, Any],
+        measurement_version: str,
+        fusion_version: str,
+    ) -> FacialAnalysis:
+        """Persist Phase 5's CV-stage output (P2-CV-006/008).
+
+        Deliberately does **not** transition `status` to `completed` — that
+        would falsely claim the whole pipeline finished when Phase 6
+        (scoring) and the LLM narrative stage haven't run yet (neither is
+        built; `PHASE2_TASKS.md` Phase 5 is CV only). The row stays
+        `processing`, exactly where `run_pipeline` already left it before
+        calling this method; a future scoring-stage orchestrator resumes
+        from these populated fields (`measurements`/`measurement_version`/
+        `fusion_version` non-null, `feature_scores` still null, is how it
+        would recognize "CV done, scoring not yet run").
+
+        Raises:
+            AnalysisAlreadyCompletedError: `analysis.status` is already
+                `completed` — mirrors every other mutating method here.
+        """
+        self._guard_not_completed(analysis)
+        analysis.measurements = dict(measurements)
+        analysis.measurement_version = measurement_version
+        analysis.fusion_version = fusion_version
+        self._db.commit()
+        return analysis
+
+    def save_phase2_scoring_results(
+        self,
+        analysis: FacialAnalysis,
+        *,
+        feature_scores: Mapping[str, Any],
+        overall_score: float | None,
+        overall_confidence: str | None,
+        overall_score_contributing_features: list[str],
+        scoring_version: str,
+    ) -> FacialAnalysis:
+        """Persist Phase 6's scoring-stage output (P2-SCORE-007).
+
+        Writes only the scoring columns/JSONB — `analysis_content` (the
+        LLM's write path) is never touched here, matching this task's
+        "structurally distinct write path" acceptance criterion; the only
+        methods that ever write `analysis_content` are `mark_completed`
+        and `replace_analysis_content`, neither called by nor calling
+        this method.
+
+        Deliberately does not itself transition `status` — writing the
+        scoring columns is kept a narrow, single-purpose write (this
+        task's "structurally distinct write path" acceptance criterion).
+        The caller (`AnalysisService._run_phase2_scoring_stage`)
+        transitions status separately via `mark_phase2_processing_complete`
+        once this call succeeds.
+
+        Raises:
+            AnalysisAlreadyCompletedError: `analysis.status` is already
+                `completed`.
+            AnalysisAlreadyScoredError: `analysis.scoring_version` is
+                already set — this row has already been scored once
+                (P2-SCORE-008: no silent recalculation).
+        """
+        self._guard_not_completed(analysis)
+        if analysis.scoring_version is not None:
+            raise AnalysisAlreadyScoredError(
+                f"facial_analyses row {analysis.id} was already scored "
+                f"(scoring_version={analysis.scoring_version!r}); scoring fields "
+                "are never recalculated in place."
+            )
+        analysis.feature_scores = dict(feature_scores)
+        analysis.overall_score = overall_score
+        analysis.overall_confidence = overall_confidence
+        analysis.overall_score_contributing_features = list(overall_score_contributing_features)
+        analysis.scoring_version = scoring_version
+        self._db.commit()
+        return analysis
+
+    def mark_phase2_processing_complete(self, analysis: FacialAnalysis) -> FacialAnalysis:
+        """Transition a Phase 2 row `processing -> completed` once CV+scoring are done.
+
+        Unlike `mark_completed` (the legacy/Phase 1 transition), this never
+        writes `analysis_content`/`prompt_version` — the LLM narrative
+        stage for Phase 2 (Phase 7+) isn't wired into this pipeline yet, so
+        a Phase 2 row reaches `completed` with `analysis_content` still
+        `None` (both columns are nullable; no CHECK constraint ties them to
+        `status`). This is exactly the "CV + scoring done" signal
+        `_run_phase2_cv_stage`'s docstring already anticipated a future
+        orchestrator stage would look for — `PHASE2_ARCHITECTURE.md` §17/
+        `PHASE2_DATABASE.md` §19 reuse the existing enum unmodified, so no
+        new status value is introduced here.
+
+        Raises:
+            AnalysisAlreadyCompletedError: `analysis.status` is already
+                `completed`.
+        """
+        self._guard_not_completed(analysis)
+        analysis.status = "completed"
+        self._db.commit()
+        return analysis
+
     def replace_analysis_content(
         self, analysis: FacialAnalysis, analysis_content: Mapping[str, Any]
     ) -> FacialAnalysis:
@@ -156,10 +282,19 @@ class FacialAnalysisRepository:
         return analysis
 
     def mark_failed(self, analysis: FacialAnalysis) -> FacialAnalysis:
-        """Transition `-> failed` (CV or LLM stage exhausted its retries).
+        """Transition `-> failed` (a stage exhausted its retries, or hit an
+        unexpected exception — CV, LLM, or, per P2-ERR-003, Phase 2 scoring).
 
-        Never leaves `measurements`/`analysis_content` populated on a
-        failed row — a failure never partially persists pipeline output.
+        Only ever sets `status`; it never itself writes `measurements` or
+        `analysis_content`, so it cannot introduce partial pipeline output
+        on a row that didn't already have some. It also does **not**
+        retroactively clear output an earlier stage already committed —
+        for the legacy CV/LLM path neither field is ever set before this
+        is called, so a failed legacy row has neither populated; for a
+        Phase 2 row that reached scoring, `save_phase2_cv_results` may
+        already have committed `measurements`/`measurement_version`/
+        `fusion_version` before the scoring stage failed, and those stay
+        in place as reusable evidence rather than being discarded.
         Commits immediately — see `mark_processing` for why this
         repository commits eagerly.
         """

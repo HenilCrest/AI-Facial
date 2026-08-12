@@ -57,7 +57,7 @@ The following are ✅ **Confirmed** by explicit stakeholder decision and are aut
 |---|---|
 | P2-01 | ✅ All **seven poses are mandatory** — Front Face, Left Profile, Right Profile, Left 45°, Right 45°, Smile, Top of Head — before full facial analysis can begin |
 | P2-02 | ✅ Users can provide each pose via **both** direct camera capture **and** file/image upload |
-| P2-03 | ✅ Poses may be completed in **any order** (no forced sequence) |
+| P2-03 | ~~✅ Poses may be completed in **any order** (no forced sequence)~~ **Superseded 2026-08-11 (client direction):** poses must be captured in the fixed order Front Face → Left Profile → Right Profile → Left 45° → Right 45° → Smile → Top of Head — see `PHASE2_PRD.md` §21.2, `PHASE2_API_SPEC.md` §6.2, `docs/superpowers/specs/2026-08-11-pose-capture-order-design.md` |
 | P2-04 | ✅ The product exposes **completion progress** (e.g., "3/7 poses completed") and an **understandable per-pose state** (e.g., Pending, Uploaded/Captured, Validating, Valid, Rejected) |
 | P2-05 | ✅ **Automatic pose validation** is required — the system must verify a submitted image reasonably matches the pose the user selected, and reject/guide the user if it does not |
 | P2-06 | ✅ **Image-quality validation** is required for every pose before it is marked complete, covering (at minimum): face detected, exactly one usable face, correct pose, sufficient sharpness, adequate lighting, no material obstruction, appropriate framing, required facial/head regions visible for that pose, and overall usability for downstream analysis |
@@ -80,7 +80,7 @@ Requirements-level journey only — no implementation details implied:
 Authenticated User
   → Start New Analysis
   → Existing 23-Question Questionnaire (unchanged)
-  → Seven-Pose Capture (camera or upload, any order, resumable)
+  → Seven-Pose Capture (camera or upload, fixed order starting Front Face — 2026-08-11, resumable)
   → Per-Pose Validation (pose correctness + image quality)
   → Multi-Pose Facial Analysis
   → Scoring (overall + feature-level)

@@ -3,7 +3,9 @@
 // RequireAuth redirect intents, and GuestOnly.
 //
 // Public: `/`, `/signin`, `/signup`, and static marketing anchors.
-// Protected: questionnaire → upload → analysis → dashboard → reports.
+// Protected: questionnaire → capture → analysis → dashboard → reports.
+// Legacy `/upload` stays protected if reached directly, but is hidden from
+// the normal product flow (questionnaire and retries go to `/capture`).
 
 export const SESSION_COOKIE_NAME = "session_token";
 
@@ -14,6 +16,7 @@ export const POST_AUTH_FALLBACK_PATH = "/dashboard";
 /** Exact paths or prefixes that must not render without a session. */
 const PROTECTED_PATH_PATTERNS: RegExp[] = [
   /^\/questionnaire(?:\/|$)/,
+  /^\/capture(?:\/|$)/,
   /^\/upload(?:\/|$)/,
   /^\/analysis(?:\/|$)/,
   /^\/dashboard(?:\/|$)/,
@@ -24,6 +27,7 @@ const PROTECTED_PATH_PATTERNS: RegExp[] = [
 const REDIRECT_INTENT_PATTERNS: RegExp[] = [
   /^\/questionnaire$/,
   /^\/dashboard$/,
+  /^\/capture$/,
   /^\/upload$/,
   /^\/analysis$/,
   /^\/analysis\/[^/]+$/,

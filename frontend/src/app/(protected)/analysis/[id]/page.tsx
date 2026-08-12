@@ -41,14 +41,11 @@ export default function AnalysisPage() {
 
   // Always poll analysis status except while PaymentStatus is confirming
   // the webhook (that component owns the waiting UX until payment succeeds).
-  const polling = usePolling<AnalysisStatusResponse>(
-    () => analysisService.getStatus(analysisId),
-    {
-      intervalMs: POLL_INTERVAL_MS,
-      isTerminal,
-      enabled: pendingPaymentId === null,
-    },
-  );
+  const polling = usePolling<AnalysisStatusResponse>(() => analysisService.getStatus(analysisId), {
+    intervalMs: POLL_INTERVAL_MS,
+    isTerminal,
+    enabled: pendingPaymentId === null,
+  });
 
   const status = polling.data?.status;
   const isUnlocked = polling.data?.is_unlocked ?? false;
@@ -75,9 +72,7 @@ export default function AnalysisPage() {
       })
       .catch((cause) => {
         const message =
-          cause instanceof ApiError
-            ? cause.message
-            : "Unable to start checkout. Please try again.";
+          cause instanceof ApiError ? cause.message : "Unable to start checkout. Please try again.";
         hasStartedCheckoutRef.current = false;
         setCheckoutError(message);
         showError(message);
@@ -85,7 +80,7 @@ export default function AnalysisPage() {
   }, [status, isUnlocked, pendingPaymentId, checkoutCancelled, analysisId, showError]);
 
   function handleRetry(): void {
-    router.push("/upload");
+    router.push("/capture");
   }
 
   function handlePaymentRetry(): void {
@@ -97,11 +92,10 @@ export default function AnalysisPage() {
     hasStartedCheckoutRef.current = false;
   }
 
-  const awaitingGeneration =
-    isUnlocked && (status === "pending" || status === "processing");
+  const awaitingGeneration = isUnlocked && (status === "pending" || status === "processing");
 
   return (
-    <section className="flex-1 flex items-center w-full px-sm md:px-md py-xl md:py-2xl lg:py-3xl">
+    <section className="flex-1 flex items-center w-full px-sm md:px-md py-lg md:py-xl lg:py-2xl">
       <div className="flex justify-center w-full max-w-[520px] mx-auto max-lg:px-sm">
         {pendingPaymentId !== null && (
           <PaymentStatus paymentId={pendingPaymentId} onRetry={handlePaymentRetry} />
@@ -143,9 +137,7 @@ export default function AnalysisPage() {
           !checkoutError &&
           polling.data &&
           !isUnlocked &&
-          status === "pending" && (
-            <AnalysisStatus status="redirecting" onRetry={handleRetry} />
-          )}
+          status === "pending" && <AnalysisStatus status="redirecting" onRetry={handleRetry} />}
 
         {pendingPaymentId === null &&
           !checkoutCancelled &&

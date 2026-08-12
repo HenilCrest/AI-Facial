@@ -39,13 +39,13 @@ The accessible text-equivalent table (`<table className="sr-only">`) is filtered
 
 **Web:** In `RadarChart.tsx`, replace all `var(--color-bloom)` usages (polygon fill/stroke, scorable-point dot fill) with `var(--color-ink)`.
 
-**PDF:** In the same radar-chart-building function, replace `_ACCENT` (`#9C6B30`) usage **local to this function only** with a new dark color matching `--color-ink` (`#22323a`). `_ACCENT` is reused elsewhere in `pdf_generator.py` (headers, score highlighting, etc.) — those usages are untouched; only the radar-chart-specific calls change, most likely by introducing a small local constant (e.g. `_RADAR_LINE_COLOR = colors.HexColor("#22323A")`) rather than redefining `_ACCENT` globally.
+**PDF:** In the same radar-chart-building function, replace `_ACCENT` (`#9C6B30`) usage **local to this function only** with `_INK` (`#2B2A28`) — an existing dark-ink color role already defined and used elsewhere in `pdf_generator.py` for headings/body text, mirroring the web's reuse of `--color-ink`. No new color constant introduced. `_ACCENT` is reused elsewhere in `pdf_generator.py` (headers, score-table highlighting, etc.) — those usages are untouched; only the radar-chart-specific calls change.
 
 ### 3.3 Annotation legend caption (web + PDF)
 
-**Web** (`frontend/src/components/report/DerivedEvidence.tsx`): each "Annotation" asset's `<figcaption>` currently shows only the `EvidenceBadge` (category label) and source pose. Add a short explanatory line beneath annotation-type assets only (not crops), exact copy: **"○ marks a measurement point · — marks the measurement span"**. This copy is a small polish detail, not a new open decision — no BLK register entry needed since this doesn't touch scoring wording, only overlay-legend wording.
+**Web** (`frontend/src/components/report/DerivedEvidence.tsx`): each "Annotation" asset's `<figcaption>` currently shows only the `EvidenceBadge` (category label) and source pose. Add a short explanatory line beneath annotation-type assets only (not crops), exact copy: **"The circle marks a measurement point; the line marks the measurement span between two points."**. This copy is a small polish detail, not a new open decision — no BLK register entry needed since this doesn't touch scoring wording, only overlay-legend wording.
 
-**PDF**: the equivalent evidence-card rendering for `"annotation"`-type derived assets gets the same caption text ("○ marks a measurement point · — marks the measurement span") added beneath the image, consistent with the "chart and its legend/caption never split across a page break" convention already used for the radar chart (`PHASE2_REPORT_DESIGN_SPEC.md` §17 item 2) — the annotation image and its new caption stay in the same unbreakable layout unit.
+**PDF**: the equivalent evidence-card rendering for `"annotation"`-type derived assets gets the same caption text ("The circle marks a measurement point; the line marks the measurement span between two points.") added beneath the image, consistent with the "chart and its legend/caption never split across a page break" convention already used for the radar chart (`PHASE2_REPORT_DESIGN_SPEC.md` §17 item 2) — the annotation image and its new caption stay in the same unbreakable layout unit.
 
 ### 3.4 Layout/alignment polish
 

@@ -34,7 +34,7 @@ export const userService = {
   },
 
   /** `GET /api/v1/auth/me` (§8.0.4) — bootstraps signed-in/signed-out nav state. */
-  getCurrentUser(): Promise<CurrentUser> {
-    return apiClient.get<CurrentUser>("/api/v1/auth/me");
+  getCurrentUser(options?: { signal?: AbortSignal }): Promise<CurrentUser> {
+    return apiClient.get<CurrentUser>("/api/v1/auth/me", options);
   },
 };

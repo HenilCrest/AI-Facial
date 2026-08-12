@@ -11,6 +11,10 @@ export interface AnalysisCreated {
 
 export interface AnalysisPreviewContent {
   overall_summary: string;
+  /** `PHASE2_API_SPEC.md` §13.1 — Phase 2 only, pre-payment-visible; omitted for a legacy analysis. */
+  overall_score?: number;
+  overall_confidence?: string;
+  scoring_version?: string;
 }
 
 // The three shapes `GET /api/v1/analysis/{id}` (§8.7) can return, keyed by
@@ -33,6 +37,22 @@ export const analysisService = {
     return apiClient.post<AnalysisCreated>("/api/v1/analysis", {
       questionnaire_response_id: questionnaireResponseId,
       uploaded_image_id: uploadedImageId,
+    });
+  },
+
+  /** `POST /api/v1/analysis` (PHASE2_API_SPEC.md §12.2) — Phase 2 seven-pose
+   * variant: freezes the capture set and creates the analysis. A duplicate
+   * call for an already-frozen capture set replays the existing analysis
+   * (`200`, idempotent) instead of erroring — `apiClient.post` doesn't
+   * distinguish `200`/`202` from the caller's side, so no special handling
+   * is needed here for that case. */
+  createAnalysisFromCaptureSet(
+    questionnaireResponseId: string,
+    poseCaptureSetId: string,
+  ): Promise<AnalysisCreated> {
+    return apiClient.post<AnalysisCreated>("/api/v1/analysis", {
+      questionnaire_response_id: questionnaireResponseId,
+      pose_capture_set_id: poseCaptureSetId,
     });
   },
 

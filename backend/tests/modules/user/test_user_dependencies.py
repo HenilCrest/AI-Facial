@@ -99,9 +99,7 @@ def test_session_cookie_for_a_nonexistent_user_is_rejected(client: TestClient) -
     assert response.status_code == 401
 
 
-def test_bearer_token_credential_is_also_accepted(
-    client: TestClient, db_session: Session
-) -> None:
+def test_bearer_token_credential_is_also_accepted(client: TestClient, db_session: Session) -> None:
     user, token = _create_user_and_token(db_session)
 
     response = client.get("/whoami", headers={"Authorization": f"Bearer {token}"})

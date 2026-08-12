@@ -148,7 +148,7 @@ it("shows the failure reason and a retry action on failure", async () => {
     ).toBeInTheDocument(),
   );
   await user.click(screen.getByRole("button", { name: "Try again" }));
-  expect(push).toHaveBeenCalledWith("/upload");
+  expect(push).toHaveBeenCalledWith("/capture");
 });
 
 describe("post-checkout payment status (TASK-9.8)", () => {

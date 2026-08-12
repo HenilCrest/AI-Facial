@@ -44,10 +44,10 @@ export default function AnalysisCreatePage() {
     : creationError;
 
   return (
-    <section className="flex-1 flex items-center w-full px-sm md:px-md py-xl md:py-2xl lg:py-3xl">
+    <section className="flex-1 flex items-center w-full px-sm md:px-md py-lg md:py-xl lg:py-2xl">
       <div className="flex justify-center w-full max-w-[520px] mx-auto max-lg:px-sm">
         {error ? (
-          <ErrorMessage message={error} onRetry={() => router.push("/upload")} />
+          <ErrorMessage message={error} onRetry={() => router.push("/capture")} />
         ) : (
           <div className="flex flex-col items-center justify-center gap-md w-full text-center min-h-[240px] max-lg:min-h-[200px] max-sm:min-h-0 p-2xl px-xl max-lg:p-xl max-lg:px-md max-sm:p-lg max-sm:px-sm bg-canvas border border-mist rounded-lg">
             <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate">

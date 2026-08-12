@@ -63,6 +63,33 @@ it("resolves to a signed-out (null) user on a 401 from /auth/me — not an error
   expect(screen.getByText("error: null")).toBeInTheDocument();
 });
 
+it("treats a hung /auth/me bootstrap as signed-out after the timeout", async () => {
+  jest.useFakeTimers();
+  try {
+    mockedUserService.getCurrentUser.mockImplementation(
+      ({ signal }: { signal?: AbortSignal } = {}) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+
+    render(
+      <SessionProvider>
+        <SessionProbe />
+      </SessionProvider>,
+    );
+
+    expect(screen.getByText("isLoading: true")).toBeInTheDocument();
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(screen.getByText("isLoading: false")).toBeInTheDocument();
+    expect(screen.getByText("user: null")).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("accepts a `value` override for tests, skipping the real fetch entirely", () => {
   render(
     <SessionProvider value={{ user: null, isLoading: false, error: null }}>

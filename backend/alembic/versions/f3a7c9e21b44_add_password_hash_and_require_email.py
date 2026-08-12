@@ -5,17 +5,18 @@ Revises: 6dcbb9ebbcb8
 Create Date: 2026-08-03 00:00:00.000000
 
 """
-from typing import Sequence, Union
 
-from alembic import op
+from collections.abc import Sequence
+
 import sqlalchemy as sa
 
+from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = 'f3a7c9e21b44'
-down_revision: Union[str, None] = '6dcbb9ebbcb8'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "f3a7c9e21b44"
+down_revision: str | None = "6dcbb9ebbcb8"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 # Breaking schema change (DATABASE.md §5.1, TASK-5.2): the confirmed
 # account-based auth decision requires `email` to be not-null+unique and
@@ -33,17 +34,17 @@ _PLACEHOLDER_HASH = "!unusable"
 
 
 def upgrade() -> None:
-    op.add_column('users', sa.Column('password_hash', sa.Text(), nullable=True))
+    op.add_column("users", sa.Column("password_hash", sa.Text(), nullable=True))
     op.execute(
         f"UPDATE users SET password_hash = '{_PLACEHOLDER_HASH}' WHERE password_hash IS NULL"
     )
     op.execute(
         "UPDATE users SET email = 'user-' || id || '@placeholder.invalid' WHERE email IS NULL"
     )
-    op.alter_column('users', 'password_hash', existing_type=sa.Text(), nullable=False)
-    op.alter_column('users', 'email', existing_type=sa.Text(), nullable=False)
+    op.alter_column("users", "password_hash", existing_type=sa.Text(), nullable=False)
+    op.alter_column("users", "email", existing_type=sa.Text(), nullable=False)
 
 
 def downgrade() -> None:
-    op.alter_column('users', 'email', existing_type=sa.Text(), nullable=True)
-    op.drop_column('users', 'password_hash')
+    op.alter_column("users", "email", existing_type=sa.Text(), nullable=True)
+    op.drop_column("users", "password_hash")

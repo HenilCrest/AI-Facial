@@ -40,6 +40,8 @@ export const config = {
   matcher: [
     "/questionnaire",
     "/questionnaire/:path*",
+    "/capture",
+    "/capture/:path*",
     "/upload",
     "/upload/:path*",
     "/analysis",

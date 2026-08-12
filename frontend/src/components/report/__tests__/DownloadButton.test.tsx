@@ -31,6 +31,28 @@ it("renders the initial call to action", () => {
   expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
 });
 
+it("shows a downloading state immediately on click, before the request resolves", async () => {
+  let resolveDownload: (value: { status: "ready"; blob: Blob }) => void;
+  mockedService.downloadReport.mockReturnValue(
+    new Promise((resolve) => {
+      resolveDownload = resolve;
+    }),
+  );
+  const user = userEvent.setup();
+
+  render(<DownloadButton facialAnalysisId="analysis-1" />);
+  await user.click(screen.getByRole("button", { name: "Download PDF" }));
+
+  const button = screen.getByRole("button", { name: "Downloading..." });
+  expect(button).toBeDisabled();
+
+  resolveDownload!({ status: "ready", blob: new Blob(["%PDF"]) });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Download PDF" })).not.toBeDisabled(),
+  );
+  expect(createObjectURL).toHaveBeenCalled();
+});
+
 it("shows a generating state while the PDF is still pending, then downloads once ready", async () => {
   mockedService.downloadReport
     .mockResolvedValueOnce({ status: "pending" })

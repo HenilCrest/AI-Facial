@@ -1,6 +1,7 @@
 """Unit tests for LLM response schema validation (TASK-8.7)."""
 
 import json
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,7 @@ from app.modules.analysis.ai.response_validator import (
 from app.modules.analysis.ai.schema import REQUIRED_FEATURE_KEYS
 
 
-def _valid_response_dict() -> dict:
+def _valid_response_dict() -> dict[str, Any]:
     return {key: {"summary": f"Analysis of {key}."} for key in REQUIRED_FEATURE_KEYS}
 
 

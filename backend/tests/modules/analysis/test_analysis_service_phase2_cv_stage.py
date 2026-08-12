@@ -156,14 +156,16 @@ class TestPhase2CvStageHappyPath:
         # (P2-SCORE-007/009), using the configurable engine
         # (`scoring_config.py`/`configurable_scoring.py`, explicit product
         # direction 2026-08-10) wired in at `service.py::_run_phase2_scoring_stage`.
-        # `cheeks`, `brows`, `eyes`, `nose`, `jaw`, `chin` all have at least
-        # one configured left/right-symmetry metric; `lips`/`hair`/`skin`/
-        # `neck`/`ears` have none defined (no natural bilateral pair, or no
-        # CV measurement at all) and always honestly resolve to
-        # `insufficient_evidence` — never a fabricated score.
+        # `cheeks`, `brows`, `eyes`, `nose`, `jaw`, `chin`, `skin` all have
+        # at least one configured metric (six landmark-geometry symmetry
+        # metrics, plus `skin`'s pixel-based tone/texture symmetry,
+        # `cv/skin_measurements.py`); `lips`/`hair`/`neck`/`ears` have none
+        # defined (no natural bilateral pair, or no CV measurement at all)
+        # and always honestly resolve to `insufficient_evidence` — never a
+        # fabricated score.
         assert analysis.feature_scores is not None
         assert set(analysis.feature_scores.keys()) == set(analysis.measurements.keys())
-        _always_unscorable = {"lips", "hair", "skin", "neck", "ears"}
+        _always_unscorable = {"lips", "hair", "neck", "ears"}
         for feature, entry in analysis.feature_scores.items():
             if feature in _always_unscorable:
                 assert entry["scoring_status"] == "insufficient_evidence"
@@ -172,6 +174,7 @@ class TestPhase2CvStageHappyPath:
                 assert entry["score"] is not None
                 assert 0.0 <= entry["score"] <= 100.0
         assert analysis.feature_scores["cheeks"]["scoring_status"] == "scorable_with_score"
+        assert analysis.feature_scores["skin"]["scoring_status"] == "scorable_with_score"
         assert analysis.scoring_version != "phase6-scoring-unconfigured-v1"
         assert "phase6-scoring-configurable-v1" in analysis.scoring_version
         assert analysis.overall_score is not None

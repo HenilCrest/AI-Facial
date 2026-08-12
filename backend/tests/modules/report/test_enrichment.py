@@ -31,7 +31,7 @@ _FEATURE_KEYS = [
 
 
 def _valid_response_json(**overrides: object) -> str:
-    body = {key: {"summary": f"{key} summary."} for key in _FEATURE_KEYS}
+    body: dict[str, object] = {key: {"summary": f"{key} summary."} for key in _FEATURE_KEYS}
     for key, value in overrides.items():
         body[key] = value
     return json.dumps(body)
@@ -50,6 +50,7 @@ class _FakeClient:
         response = self._responses.pop(0)
         if isinstance(response, Exception):
             raise response
+        assert isinstance(response, str)
         return response
 
 

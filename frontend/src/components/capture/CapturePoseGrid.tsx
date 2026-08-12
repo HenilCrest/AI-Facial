@@ -1,9 +1,17 @@
 // Seven-pose capture orchestrator (P2-UI-001/002/008/009/010/011): loads
 // capture-set state + derived progress from `GET /capture-sets/{id}`
 // (PHASE2_API_SPEC.md §4.4), renders the seven fixed slots in a responsive
-// grid with any-order selection, polls while any slot is `VALIDATING`
-// (§8), and gates/starts the extended `POST /analysis` (§12.2) once all
-// seven are `VALID`.
+// grid, polls while any slot is `VALIDATING` (§8), and gates/starts the
+// extended `POST /analysis` (§12.2) once all seven are `VALID`.
+//
+// 2026-08-11 client direction: slots must be completed in `POSE_TYPES`
+// order, starting from FRONT_FACE (overrides the previously-confirmed
+// "any order" requirement) — `isPoseSelectable` below only ever allows the
+// next-expected pose (`firstIncompletePose`) or an earlier, already-`VALID`
+// slot (to redo it); later slots are shown but disabled. This mirrors, but
+// does not replace, the backend's own independent enforcement in
+// `capture/service.py` (`submit_pose` rejects an out-of-order submission
+// with `409 POSE_OUT_OF_ORDER` regardless of what the UI allows).
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +19,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
-import { POSE_TYPES, type PoseType } from "@/config/poses";
+import { POSE_GUIDANCE, POSE_TYPES, type PoseType } from "@/config/poses";
 import { analysisService } from "@/services/analysisService";
 import { ApiError } from "@/services/apiClient";
 import { captureService } from "@/services/captureService";
@@ -33,6 +41,14 @@ function hasValidatingSlot(captureSet: CaptureSetProgress): boolean {
 function firstIncompletePose(captureSet: CaptureSetProgress): PoseType {
   const incomplete = POSE_TYPES.find((poseType) => captureSet.poses[poseType].status !== "VALID");
   return incomplete ?? POSE_TYPES[0];
+}
+
+// A slot is selectable if it's the next pose to capture, or an earlier
+// pose already `VALID` (redoing it is allowed — see the module docstring
+// above). Everything after the next-expected pose is locked.
+function isPoseSelectable(poseType: PoseType, captureSet: CaptureSetProgress): boolean {
+  const nextExpected = firstIncompletePose(captureSet);
+  return POSE_TYPES.indexOf(poseType) <= POSE_TYPES.indexOf(nextExpected);
 }
 
 export interface CapturePoseGridProps {
@@ -120,22 +136,36 @@ export function CapturePoseGrid({ captureSetId, questionnaireResponseId }: Captu
 
   return (
     <div className="flex flex-col gap-xl">
-      <div className="flex flex-col gap-sm w-full">
-        {!questionnaireResponseId && (
-          <p className="m-0 text-sm text-slate">
-            We couldn&apos;t find your questionnaire for this analysis — start again from your
-            dashboard.
+      <header className="flex items-end justify-between gap-lg flex-wrap max-sm:items-stretch">
+        <div className="flex flex-col gap-sm max-w-[42rem] min-w-0">
+          <span className="inline-block font-mono text-xs font-medium tracking-[0.08em] uppercase text-slate">
+            Step 2 of 3 · Seven-pose capture
+          </span>
+          <h1 className="text-[clamp(1.75rem,3vw,2.5rem)] font-normal tracking-[-0.02em] leading-[1.15] m-0">
+            Capture seven angles for your analysis
+          </h1>
+          <p className="m-0 max-w-[36rem] text-slate text-md leading-[1.55]">
+            Capture each pose in order, starting with Front Face, using your camera or a photo
+            upload. All seven must pass validation before your analysis can begin.
           </p>
-        )}
-        {startError && <ErrorMessage message={startError} onRetry={() => void handleStartAnalysis()} />}
+          {!questionnaireResponseId && (
+            <p className="m-0 text-sm text-slate">
+              We couldn&apos;t find your questionnaire for this analysis — start again from your
+              dashboard.
+            </p>
+          )}
+          {startError && (
+            <ErrorMessage message={startError} onRetry={() => void handleStartAnalysis()} />
+          )}
+        </div>
         <Button
-          fullWidth
+          className="shrink-0 max-sm:w-full max-sm:justify-center"
           disabled={!captureSet.can_start_analysis || !questionnaireResponseId || isStarting}
           onClick={() => void handleStartAnalysis()}
         >
           {isStarting ? "Starting..." : frozen ? "Continue to analysis" : "Start analysis"}
         </Button>
-      </div>
+      </header>
 
       <CaptureProgress completed={captureSet.poses_completed} total={captureSet.poses_total} />
 
@@ -146,24 +176,36 @@ export function CapturePoseGrid({ captureSetId, questionnaireResponseId }: Captu
         </p>
       )}
 
-      {/* Same side-by-side shell as UploadForm: pose checklist left, capture surface right. */}
-      <div className="flex flex-col gap-xl w-full p-lg lg:p-xl max-[480px]:p-sm rounded-lg border border-[color-mix(in_srgb,var(--color-mist)_80%,var(--color-slate))] shadow-sm bg-[linear-gradient(165deg,color-mix(in_srgb,var(--color-mist)_55%,white)_0%,var(--color-canvas)_42%),var(--color-canvas)] lg:grid lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.05fr)] lg:items-start lg:gap-2xl">
+      {/* Same side-by-side shell as UploadForm: pose checklist left, capture surface right.
+          `items-stretch` so the right panel grows to the left checklist height. */}
+      <div className="flex flex-col gap-xl w-full p-lg lg:p-xl max-[480px]:p-sm rounded-lg border border-[color-mix(in_srgb,var(--color-mist)_80%,var(--color-slate))] shadow-sm bg-[linear-gradient(165deg,color-mix(in_srgb,var(--color-mist)_55%,white)_0%,var(--color-canvas)_42%),var(--color-canvas)] lg:grid lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.05fr)] lg:items-stretch lg:gap-2xl">
         <div className="flex flex-col gap-md min-w-0">
           <p className="m-0 text-sm font-semibold text-ink">Pose checklist</p>
-          <div className="grid grid-cols-2 gap-md">
-            {POSE_TYPES.map((poseType) => (
-              <PoseSlotTile
-                key={poseType}
-                poseType={poseType}
-                status={captureSet.poses[poseType].status}
-                selected={selectedPose === poseType}
-                onSelect={setSelectedPose}
-              />
-            ))}
+          {/* 7 slots in 2 columns; center the odd last card so the row
+              doesn't look unfinished. */}
+          <div className="grid grid-cols-2 gap-md [&>:nth-child(7)]:col-span-2 [&>:nth-child(7)]:justify-self-center [&>:nth-child(7)]:w-[calc(50%-0.375rem)]">
+            {POSE_TYPES.map((poseType) => {
+              const selectable = isPoseSelectable(poseType, captureSet);
+              return (
+                <PoseSlotTile
+                  key={poseType}
+                  poseType={poseType}
+                  status={captureSet.poses[poseType].status}
+                  selected={selectedPose === poseType}
+                  disabled={!selectable}
+                  lockedReason={
+                    selectable
+                      ? undefined
+                      : `Complete ${POSE_GUIDANCE[firstIncompletePose(captureSet)].label} first.`
+                  }
+                  onSelect={setSelectedPose}
+                />
+              );
+            })}
           </div>
         </div>
 
-        <div className="flex flex-col gap-md min-w-0">
+        <div className="flex flex-col gap-md min-w-0 h-full min-h-0">
           {selectedPose && (
             <PoseCapturePanel
               key={selectedPose}

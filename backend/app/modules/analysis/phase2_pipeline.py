@@ -48,14 +48,17 @@ CV_MEASUREMENT_VERSION = "phase5-cv-v1"
 
 # P2-CV-004's "what's relevant" (pose_routing.POSE_FEATURE_ROUTING)
 # narrowed to "what this codebase can currently derive a defensible
-# geometric signal for" (per `cv/phase2_extraction.py`'s feasibility
-# scoping). `hair`, `skin`, `ears`, and `neck` have no entry — §7.1
-# classifies their only-available signal types (non-geometric appearance,
-# or a facial region MediaPipe's Face Mesh doesn't model at all) as
-# 🔴 requiring validation / not modeled, so no measurement is fabricated
-# for them; they still always appear in the assembled output with an
-# empty `measurements` list (P2-CV-006's "all eleven features" criterion
-# does not require every feature to have evidence, only to be present).
+# signal for" (per `cv/phase2_extraction.py`'s feasibility scoping).
+# `hair`, `ears`, and `neck` have no entry — §7.1 classifies their
+# only-available signal types (non-geometric appearance, or a facial
+# region MediaPipe's Face Mesh doesn't model at all) as 🔴 requiring
+# validation / not modeled, so no measurement is fabricated for them;
+# they still always appear in the assembled output with an empty
+# `measurements` list (P2-CV-006's "all eleven features" criterion does
+# not require every feature to have evidence, only to be present). `skin`
+# *does* have an entry (explicit product direction, 2026-08-10 session,
+# `cv/skin_measurements.py`) — a pixel-based left/right tone/texture
+# comparison, not a landmark-geometry ratio like every other row here.
 FEATURE_SIGNAL_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
     "brows": (
         ("FRONT_FACE", "brow_to_eye_gap_ratio"),
@@ -101,6 +104,7 @@ FEATURE_SIGNAL_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
         ("LEFT_PROFILE", "chin_projection_ratio"),
         ("RIGHT_PROFILE", "chin_projection_ratio"),
     ),
+    "skin": (("FRONT_FACE", "skin_symmetry_score"),),
 }
 
 assert set(FEATURE_SIGNAL_SOURCES) <= set(REPORT_FEATURES)

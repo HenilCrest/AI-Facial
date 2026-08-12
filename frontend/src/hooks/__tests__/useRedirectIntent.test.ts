@@ -13,6 +13,7 @@ describe("isAllowedRedirectPath", () => {
   it.each([
     "/questionnaire",
     "/dashboard",
+    "/capture",
     "/upload",
     "/analysis",
     "/analysis/abc-123",
@@ -40,7 +41,7 @@ describe("recordRedirectIntent / consumeRedirectIntent", () => {
   });
 
   it("consuming clears the stored intent (one-shot)", () => {
-    recordRedirectIntent("/upload");
+    recordRedirectIntent("/capture");
     consumeRedirectIntent();
 
     expect(consumeRedirectIntent()).toBe("/dashboard");

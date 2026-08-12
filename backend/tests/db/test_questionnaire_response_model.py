@@ -37,7 +37,7 @@ def test_empty_object_rejected(db_session: Session) -> None:
 
 def test_null_responses_rejected(db_session: Session) -> None:
     user = _make_user(db_session)
-    db_session.add(QuestionnaireResponse(user_id=user.id, responses=None))  # type: ignore[arg-type]
+    db_session.add(QuestionnaireResponse(user_id=user.id, responses=None))
     with pytest.raises(IntegrityError):
         db_session.flush()
 

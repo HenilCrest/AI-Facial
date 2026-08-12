@@ -32,6 +32,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -85,7 +86,7 @@ def app(db_session: Session, tmp_path: Path) -> FastAPI:
 
     def _get_settings() -> Settings:
         return Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             database_url="unused-in-these-tests",
             session_secret=TEST_SECRET,
             local_storage_root=str(tmp_path),
@@ -117,7 +118,7 @@ def _authenticate(client: TestClient, db_session: Session) -> uuid.UUID:
     return user.id
 
 
-def _upload(client: TestClient, data: bytes, content_type: str = "image/jpeg"):
+def _upload(client: TestClient, data: bytes, content_type: str = "image/jpeg") -> Response:
     return client.post("/api/v1/images/upload", files={"file": ("photo.jpg", data, content_type)})
 
 
@@ -142,9 +143,7 @@ class TestUploadImage:
         self, client: TestClient, db_session: Session
     ) -> None:
         user_id = _authenticate(client, db_session)
-        before = (
-            db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
-        )
+        before = db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
 
         response = _upload(client, make_image_bytes(10, 10, "JPEG"))
 
@@ -154,9 +153,7 @@ class TestUploadImage:
         assert body["message"]
         assert body["errors"]
         assert all(item["code"] == "guideline_failed" for item in body["errors"])
-        after = (
-            db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
-        )
+        after = db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
         assert after == before
 
     def test_empty_file_returns_422(self, client: TestClient, db_session: Session) -> None:
@@ -217,16 +214,12 @@ class TestGetImageStatus:
         self, client: TestClient, db_session: Session
     ) -> None:
         user_id = _authenticate(client, db_session)
-        before = (
-            db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
-        )
+        before = db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
         response = _upload(client, make_image_bytes(10, 10, "JPEG"))
 
         assert response.status_code == 422
         assert response.json()["success"] is False
-        after = (
-            db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
-        )
+        after = db_session.query(UploadedImage).filter(UploadedImage.user_id == user_id).count()
         assert after == before
 
     def test_non_owner_gets_403(

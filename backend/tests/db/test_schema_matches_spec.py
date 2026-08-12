@@ -8,6 +8,7 @@ gap left by the individual per-table migration tasks.
 """
 
 from sqlalchemy import inspect
+from sqlalchemy.engine.reflection import Inspector
 
 from app.db.session import engine
 
@@ -29,9 +30,13 @@ JSONB_COLUMNS = {
 }
 
 
-def _all_indexed_column_sets(inspector, table: str) -> list[set[str]]:
-    return [set(idx["column_names"]) for idx in inspector.get_indexes(table)] + [
-        set(uc["column_names"]) for uc in inspector.get_unique_constraints(table)
+def _all_indexed_column_sets(inspector: Inspector, table: str) -> list[set[str]]:
+    return [
+        {name for name in idx["column_names"] if name is not None}
+        for idx in inspector.get_indexes(table)
+    ] + [
+        {name for name in uc["column_names"] if name is not None}
+        for uc in inspector.get_unique_constraints(table)
     ]
 
 

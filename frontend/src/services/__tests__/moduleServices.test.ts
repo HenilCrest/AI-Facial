@@ -10,6 +10,7 @@
 // returned what it was told to.
 import { analysisService } from "../analysisService";
 import { ApiError } from "../apiClient";
+import { captureService } from "../captureService";
 import { paymentService } from "../paymentService";
 import { questionnaireService } from "../questionnaireService";
 import { FEATURE_AREAS, reportService } from "../reportService";
@@ -23,6 +24,8 @@ jest.mock("../apiClient", () => {
     apiClient: {
       get: jest.fn(),
       post: jest.fn(),
+      put: jest.fn(),
+      delete: jest.fn(),
       getRaw: jest.fn(),
     },
   };
@@ -30,12 +33,14 @@ jest.mock("../apiClient", () => {
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { apiClient } = require("../apiClient") as {
-  apiClient: { get: jest.Mock; post: jest.Mock; getRaw: jest.Mock };
+  apiClient: { get: jest.Mock; post: jest.Mock; put: jest.Mock; delete: jest.Mock; getRaw: jest.Mock };
 };
 
 beforeEach(() => {
   apiClient.get.mockReset();
   apiClient.post.mockReset();
+  apiClient.put.mockReset();
+  apiClient.delete.mockReset();
   apiClient.getRaw.mockReset();
 });
 
@@ -110,6 +115,86 @@ describe("analysisService (API_SPEC.md §8.6-8.7)", () => {
     await analysisService.getStatus("a1");
 
     expect(apiClient.get).toHaveBeenCalledWith("/api/v1/analysis/a1");
+  });
+
+  it("POSTs the questionnaire/capture-set pair for the Phase 2 variant (PHASE2_API_SPEC.md §12.2)", async () => {
+    apiClient.post.mockResolvedValue({ id: "a1", status: "pending" });
+
+    await analysisService.createAnalysisFromCaptureSet("q1", "c1");
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/analysis", {
+      questionnaire_response_id: "q1",
+      pose_capture_set_id: "c1",
+    });
+  });
+});
+
+describe("captureService (PHASE2_API_SPEC.md §4, §6, §10)", () => {
+  it("POSTs to get-or-create the caller's capture set", async () => {
+    apiClient.post.mockResolvedValue({
+      id: "c1",
+      status: "in_progress",
+      poses_completed: 0,
+      poses_total: 7,
+      created_at: "2026-08-06T00:00:00Z",
+    });
+
+    await captureService.createOrResumeCaptureSet();
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/capture-sets", {});
+  });
+
+  it("GETs the active capture set", async () => {
+    apiClient.get.mockResolvedValue(null);
+
+    await expect(captureService.getActiveCaptureSet()).resolves.toBeNull();
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/capture-sets/active");
+  });
+
+  it("GETs a capture set's state and derived progress", async () => {
+    apiClient.get.mockResolvedValue({ id: "c1", poses: {} });
+
+    await captureService.getCaptureSet("c1");
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/capture-sets/c1");
+  });
+
+  it("PUTs the pose image as multipart FormData with capture_source", async () => {
+    apiClient.put.mockResolvedValue({
+      capture_set_id: "c1",
+      pose_type: "FRONT_FACE",
+      status: "VALIDATING",
+      capture_source: "camera",
+    });
+    const file = new File(["bytes"], "front.jpg", { type: "image/jpeg" });
+
+    await captureService.submitPose("c1", "FRONT_FACE", file, "camera");
+
+    const [path, body] = apiClient.put.mock.calls[0];
+    expect(path).toBe("/api/v1/capture-sets/c1/poses/FRONT_FACE");
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get("file")).toBe(file);
+    expect((body as FormData).get("capture_source")).toBe("camera");
+  });
+
+  it("GETs a single pose slot's full validation detail", async () => {
+    apiClient.get.mockResolvedValue({ pose_type: "LEFT_PROFILE", status: "REJECTED" });
+
+    await captureService.getPoseDetail("c1", "LEFT_PROFILE");
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/capture-sets/c1/poses/LEFT_PROFILE");
+  });
+
+  it("DELETEs a pose slot, returning it to PENDING", async () => {
+    apiClient.delete.mockResolvedValue({
+      capture_set_id: "c1",
+      pose_type: "SMILE",
+      status: "PENDING",
+    });
+
+    await captureService.removePose("c1", "SMILE");
+
+    expect(apiClient.delete).toHaveBeenCalledWith("/api/v1/capture-sets/c1/poses/SMILE");
   });
 });
 

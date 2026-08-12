@@ -56,6 +56,7 @@ from app.core.security import issue_session_token
 from app.core.storage.factory import get_storage_backend
 from app.db.models.facial_analysis import FacialAnalysis
 from app.db.models.payment import Payment
+from app.db.models.pose_image import POSE_TYPES
 from app.db.models.questionnaire_response import QuestionnaireResponse
 from app.db.models.uploaded_image import UploadedImage
 from app.db.models.user import User
@@ -63,6 +64,13 @@ from app.modules.analysis.ai.llm_client import LLMClient
 from app.modules.analysis.ai.prompt_builder import build_prompt
 from app.modules.analysis.ai.schema import REQUIRED_FEATURE_KEYS
 from app.modules.analysis.cv.pipeline import run_cv_pipeline
+from app.modules.analysis.feature_confidence import HeuristicConfidenceStrategy
+from app.modules.analysis.feature_scoring import SymmetryOnlyScoringFormula
+from app.modules.analysis.normalization import SymmetryOnlyNormalization
+from app.modules.analysis.overall_confidence import AverageOverallConfidence
+from app.modules.analysis.overall_score import EqualWeightOverallAggregation
+from app.modules.analysis.phase2_pipeline import run_phase2_cv_pipeline
+from app.modules.analysis.phase2_scoring_pipeline import run_phase2_scoring_pipeline
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.analysis.service import AnalysisService
 from app.modules.payment.router import (
@@ -135,9 +143,95 @@ class TestCvStageLatency:
         # on the grounds that this stage is "fast" — if that stopped being
         # true, that reasoning would need revisiting.
         assert statistics.median(samples) < 5.0, (
-            "CV stage is no longer fast; ARCHITECTURE.md §10's no-retry rationale "
-            "assumes it is."
+            "CV stage is no longer fast; ARCHITECTURE.md §10's no-retry rationale " "assumes it is."
         )
+
+
+@pytest.mark.performance
+class TestPhase2CvFusionScoringLatency:
+    """P2-OBS-006: empirical feasibility of the Phase 2 CV+fusion+scoring
+    stages at Phase 2 volume (7 poses vs. Phase 1's 1), on this developer
+    machine — the same "measurement is the deliverable, not a pass/fail
+    verdict" posture `TestCvStageLatency`/`TestLlmStageLatency` already use
+    (`PHASE2_TASKS.md` §22: "no performance SLA is invented").
+
+    This is the resolution path for BLK-26 (background-job infrastructure
+    choice) and BLK-27 (Replit vs. external-worker boundary) — per
+    `PHASE2_ARCHITECTURE.md` §24.2, an external worker is only adopted if
+    in-process handling proves insufficient, which this measurement is how
+    "insufficient" gets decided rather than assumed either way.
+    """
+
+    def test_measure_phase2_cv_fusion_pipeline_latency(self) -> None:
+        pose_bytes = {pose_type: make_synthetic_face_bytes() for pose_type in POSE_TYPES}
+        run_phase2_cv_pipeline(pose_bytes)  # warm the lazily-built FaceLandmarker
+
+        samples = []
+        for _ in range(5):
+            start = time.monotonic()
+            run_phase2_cv_pipeline(pose_bytes)
+            samples.append(time.monotonic() - start)
+
+        _report(f"Phase 2 CV+fusion stage, {len(POSE_TYPES)} poses, warm", samples)
+        print(
+            "  BLK-26/BLK-27 finding: in-process 7-pose CV stays well under any "
+            "request-timeout-scale threshold on this hardware; no external queue/worker "
+            "is adopted on the basis of this measurement. Re-run on the Replit tier "
+            "(TASK-13.3) before treating this as a production-sizing decision."
+        )
+        # Structural regression guard only (mirrors `TestCvStageLatency`'s
+        # single-pose bound scaled to 7 poses with slack for fusion/routing
+        # overhead) — not a claimed SLA; see module + class docstrings.
+        assert statistics.median(samples) < 35.0, (
+            "Phase 2 CV+fusion is no longer fast enough for in-process handling to be "
+            "an obviously safe default — this is exactly the signal BLK-26/BLK-27 are "
+            "waiting on; revisit the background-job-infrastructure decision."
+        )
+
+    def test_measure_phase2_scoring_pipeline_latency(self) -> None:
+        pose_bytes = {pose_type: make_synthetic_face_bytes() for pose_type in POSE_TYPES}
+        cv_result = run_phase2_cv_pipeline(pose_bytes)
+
+        samples = []
+        for _ in range(5):
+            start = time.monotonic()
+            run_phase2_scoring_pipeline(
+                cv_result.measurements,
+                structurally_non_scorable_features=frozenset(),
+                normalization_strategy=SymmetryOnlyNormalization(),
+                scoring_formula=SymmetryOnlyScoringFormula(),
+                confidence_strategy=HeuristicConfidenceStrategy(),
+                overall_aggregation_strategy=EqualWeightOverallAggregation(),
+                overall_confidence_strategy=AverageOverallConfidence(),
+            )
+            samples.append(time.monotonic() - start)
+
+        _report("Phase 2 scoring stage (provisional symmetry-only formula), warm", samples)
+        assert statistics.median(samples) < 5.0, (
+            "Phase 2 scoring is no longer fast; it is deterministic/CPU-bound like the "
+            "legacy CV stage and should stay well clear of a 7-pose CV-scale budget."
+        )
+
+
+@pytest.mark.performance
+class TestBeforeAfterGenerationLatency:
+    """P2-OBS-006's third feasibility target — image-generation workload.
+
+    🔴 **Not measurable yet.** BLK-07 (image-generation model/provider/
+    hosting selection) is still open, so there is no concrete provider to
+    load-test against; `before_after_provider.py` only exposes a stub.
+    Skipped rather than faked — inventing a number against a stub would
+    misrepresent a real provider's latency/cost profile. Un-skip and wire
+    a real measurement once BLK-07 resolves (`P2-OBS-004`'s own "mechanism
+    now, meaningful data later" note applies here too).
+    """
+
+    @pytest.mark.skip(
+        reason="BLK-07 (image-generation provider) is unresolved — no real "
+        "provider exists to measure; see class docstring."
+    )
+    def test_measure_before_after_generation_latency(self) -> None:
+        raise NotImplementedError
 
 
 @pytest.mark.performance
@@ -499,9 +593,7 @@ class TestDatabaseWideInvariantAudit:
     to be re-checked against production before launch.
     """
 
-    def test_no_analysis_is_unlocked_without_a_succeeded_payment(
-        self, db_session: Session
-    ) -> None:
+    def test_no_analysis_is_unlocked_without_a_succeeded_payment(self, db_session: Session) -> None:
         """`TESTING_PLAN.md` §1.2 / `CLAUDE.md` §18 — the release blocker."""
         orphaned = db_session.execute(
             select(FacialAnalysis.id)

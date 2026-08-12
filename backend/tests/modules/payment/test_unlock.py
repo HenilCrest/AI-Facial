@@ -8,7 +8,9 @@ just by code review, per TASK-9.5's acceptance criteria.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from sqlalchemy.orm import Session
@@ -97,11 +99,11 @@ class TestUnlockReportMidTransactionFailure:
         call_count = {"n": 0}
         original_flush = db_session.flush
 
-        def flaky_flush(*args: object, **kwargs: object) -> None:
+        def flaky_flush(objects: Sequence[Any] | None = None) -> None:
             call_count["n"] += 1
             if call_count["n"] == 1:
                 raise RuntimeError("simulated mid-transaction failure")
-            original_flush(*args, **kwargs)
+            original_flush(objects)
 
         monkeypatch.setattr(db_session, "flush", flaky_flush)
 
@@ -134,9 +136,9 @@ class TestUnlockReportMidTransactionFailure:
         call_count = {"n": 0}
         original_flush = db_session.flush
 
-        def flaky_flush(*args: object, **kwargs: object) -> None:
+        def flaky_flush(objects: Sequence[Any] | None = None) -> None:
             call_count["n"] += 1
-            original_flush(*args, **kwargs)
+            original_flush(objects)
             if call_count["n"] == 2:
                 raise RuntimeError("simulated failure before commit")
 

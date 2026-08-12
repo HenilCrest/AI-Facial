@@ -25,6 +25,7 @@ from PIL import Image
 from app.modules.analysis.cv.mediapipe_service import (
     CVError,
     FaceLandmarks,
+    Landmark,
     ModelNotAvailableError,
     MultipleFacesDetectedError,
     NoFaceDetectedError,
@@ -91,12 +92,14 @@ class GuidelineEvaluation:
     rejection_reason: str | None
 
 
-def _point(landmarks: FaceLandmarks, key: str):
+def _point(landmarks: FaceLandmarks, key: str) -> Landmark:
     return landmarks.points[LANDMARK_INDICES[key]]
 
 
 def _all_failed(message: str) -> GuidelineEvaluation:
-    checks = tuple(GuidelineCheck(id=item_id, passed=False, message=message) for item_id in GUIDELINE_IDS)
+    checks = tuple(
+        GuidelineCheck(id=item_id, passed=False, message=message) for item_id in GUIDELINE_IDS
+    )
     return GuidelineEvaluation(checks=checks, rejection_reason=message)
 
 
@@ -115,7 +118,9 @@ def _check_lighting(rgb: np.ndarray, landmarks: FaceLandmarks) -> GuidelineCheck
     luma = 0.299 * crop[:, :, 0] + 0.587 * crop[:, :, 1] + 0.114 * crop[:, :, 2]
     mean = float(np.mean(luma))
     if mean < _MIN_MEAN_LUMA:
-        return GuidelineCheck("lighting", False, "The face looks too dark — use brighter, even light.")
+        return GuidelineCheck(
+            "lighting", False, "The face looks too dark — use brighter, even light."
+        )
     if mean > _MAX_MEAN_LUMA:
         return GuidelineCheck("lighting", False, "The face looks overexposed — soften the light.")
 
@@ -160,9 +165,7 @@ def _check_geometry(landmarks: FaceLandmarks) -> dict[str, GuidelineCheck]:
     facing = GuidelineCheck(
         "facing",
         facing_ok,
-        None
-        if facing_ok
-        else "Face the camera straight on — head looks tilted or turned.",
+        None if facing_ok else "Face the camera straight on — head looks tilted or turned.",
     )
 
     framing_ok = (
@@ -176,9 +179,7 @@ def _check_geometry(landmarks: FaceLandmarks) -> dict[str, GuidelineCheck]:
     framing = GuidelineCheck(
         "framing",
         framing_ok,
-        None
-        if framing_ok
-        else "Keep your full face in frame — chin to hairline, not cropped.",
+        None if framing_ok else "Keep your full face in frame — chin to hairline, not cropped.",
     )
 
     if face_height > _TOO_CLOSE_FACE_HEIGHT:
@@ -242,7 +243,9 @@ def evaluate_photo_guidelines(image_bytes: bytes) -> GuidelineEvaluation:
         for item_id in GUIDELINE_IDS:
             if item_id == "lighting":
                 checks.append(
-                    GuidelineCheck("lighting", False, "Could not check lighting without a clear face.")
+                    GuidelineCheck(
+                        "lighting", False, "Could not check lighting without a clear face."
+                    )
                 )
             else:
                 checks.append(GuidelineCheck(item_id, False, message))
@@ -255,7 +258,9 @@ def evaluate_photo_guidelines(image_bytes: bytes) -> GuidelineEvaluation:
                 checks.append(GuidelineCheck(item_id, False, message))
             else:
                 checks.append(
-                    GuidelineCheck("lighting", False, "Could not check lighting with multiple faces.")
+                    GuidelineCheck(
+                        "lighting", False, "Could not check lighting with multiple faces."
+                    )
                 )
         return GuidelineEvaluation(tuple(checks), message)
     except ModelNotAvailableError:
@@ -278,13 +283,13 @@ def evaluate_photo_guidelines(image_bytes: bytes) -> GuidelineEvaluation:
         "expression": geometry["expression"],
         "distance": geometry["distance"],
     }
-    checks = tuple(by_id[item_id] for item_id in GUIDELINE_IDS)
-    failed = [check for check in checks if not check.passed]
+    ordered_checks = tuple(by_id[item_id] for item_id in GUIDELINE_IDS)
+    failed = [check for check in ordered_checks if not check.passed]
     if not failed:
-        return GuidelineEvaluation(checks=checks, rejection_reason=None)
+        return GuidelineEvaluation(checks=ordered_checks, rejection_reason=None)
 
     # Prefer the first failed item's message as the summary the UI already shows.
     summary = failed[0].message or "This photo does not meet the photo guidelines."
     if len(failed) > 1:
         summary = f"{summary} ({len(failed)} guidelines need attention.)"
-    return GuidelineEvaluation(checks=checks, rejection_reason=summary)
+    return GuidelineEvaluation(checks=ordered_checks, rejection_reason=summary)

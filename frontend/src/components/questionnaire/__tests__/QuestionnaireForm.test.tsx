@@ -139,7 +139,7 @@ it("allows submitting an optional terminal question unanswered", async () => {
       true,
     );
   });
-  await waitFor(() => expect(push).toHaveBeenCalledWith("/upload?responseId=resp-1"));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/capture?responseId=resp-1"));
 });
 
 it("surfaces a 422 error clearly and returns to the offending question", async () => {

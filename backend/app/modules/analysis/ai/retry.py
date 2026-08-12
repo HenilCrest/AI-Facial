@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+from app.core.observability import record_stage_failure, record_stage_retry
 from app.modules.analysis.ai.llm_client import LLMError
 from app.modules.analysis.ai.response_validator import InvalidLLMResponseError
 
@@ -58,10 +59,12 @@ def call_with_retry(
         return attempt()
     except _RETRYABLE_EXCEPTIONS:
         logger.warning("LLM stage: initial attempt failed, retrying once.", exc_info=True)
+        record_stage_retry("llm_narrative")
         sleep(backoff_seconds)
         try:
             return attempt()
         except _RETRYABLE_EXCEPTIONS as second_error:
+            record_stage_failure("llm_narrative")
             raise LLMStageExhaustedError(
                 "LLM stage failed on both the initial attempt and the retry."
             ) from second_error

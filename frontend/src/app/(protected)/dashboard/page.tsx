@@ -1,11 +1,13 @@
 // User dashboard route (TASK-11.2): past reports list + summary stats
 // (`ARCHITECTURE.md` §4.9). Auth-gated via `(protected)/layout.tsx`.
+// Seven-pose capture runs immediately after the questionnaire (`/capture`),
+// so there is no dashboard "continue capture" resume card.
 import Link from "next/link";
 import { ReportList } from "@/components/dashboard/ReportList";
 
 export default function DashboardPage() {
   return (
-    <section className="relative isolate flex-1 overflow-hidden px-sm md:px-md py-xl md:py-2xl lg:py-3xl">
+    <section className="relative isolate flex-1 overflow-hidden px-sm md:px-md py-lg md:py-xl lg:py-2xl">
       <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
       <div className="flex flex-col gap-xl w-full max-w-[1120px] mx-auto">
         <header className="flex items-end justify-between gap-lg flex-wrap pb-lg border-b border-[color-mix(in_srgb,var(--color-mist)_85%,var(--color-slate))] max-sm:items-stretch">

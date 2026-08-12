@@ -40,7 +40,9 @@ class TestUploadImage:
         "app.modules.upload.service.evaluate_photo_guidelines",
         return_value=_all_pass_evaluation(),
     )
-    def test_valid_image_is_stored_and_persisted_as_valid(self, _mock_guidelines) -> None:
+    def test_valid_image_is_stored_and_persisted_as_valid(
+        self, _mock_guidelines: MagicMock
+    ) -> None:
         service, repository, storage = _service()
         user_id = uuid.uuid4()
         data = make_image_bytes(400, 400, "JPEG")
@@ -76,7 +78,9 @@ class TestUploadImage:
             rejection_reason="No face detected in the uploaded image.",
         ),
     )
-    def test_guideline_failure_raises_without_storage_or_db(self, _mock_guidelines) -> None:
+    def test_guideline_failure_raises_without_storage_or_db(
+        self, _mock_guidelines: MagicMock
+    ) -> None:
         service, repository, storage = _service()
         data = make_image_bytes(400, 400, "JPEG")
 

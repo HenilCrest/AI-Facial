@@ -98,6 +98,43 @@ it("renders a mixed locked/unlocked list and pagination", async () => {
   expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
 });
 
+it("renders both legacy and phase2 rows from the same list without error", async () => {
+  // P2-DASH-002: mixed legacy/Phase 2 list, single GET /reports call.
+  mockedReportService.listReports.mockResolvedValue({
+    reports: [
+      {
+        id: "analysis-phase2",
+        status: "completed",
+        is_unlocked: true,
+        created_at: "2026-08-05T10:20:00Z",
+        capture_model: "phase2",
+        overall_score: 74,
+        before_after_available: true,
+      },
+      {
+        id: "analysis-legacy",
+        status: "completed",
+        is_unlocked: true,
+        created_at: "2026-06-01T09:00:00Z",
+        capture_model: "legacy",
+        overall_score: null,
+        before_after_available: false,
+      },
+    ],
+    page: 1,
+    page_size: 20,
+    total: 2,
+    unlocked_count: 2,
+    locked_count: 0,
+  });
+
+  render(<ReportList />);
+
+  await waitFor(() => expect(screen.getByText("7-Pose")).toBeInTheDocument());
+  expect(screen.getAllByText("Unlocked")).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: /View report/i })).toHaveLength(2);
+});
+
 it("re-fetches the next page when pagination is used", async () => {
   const user = userEvent.setup();
   mockedReportService.listReports.mockResolvedValue({

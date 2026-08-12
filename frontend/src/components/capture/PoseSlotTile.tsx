@@ -1,7 +1,10 @@
 // One pose slot tile (P2-UI-001, P2-UI-002): shows the fixed pose label and
 // its current state (Pending, Uploaded/Captured, Validating, Valid,
-// Rejected), and lets the user select it regardless of any other slot's
-// state — order is never enforced (PHASE2_PRD.md §21.2).
+// Rejected). Selection is gated by capture order (2026-08-11 client
+// direction, overriding the previously-confirmed "any order" requirement,
+// PHASE2_PRD.md §21.2 — see `CapturePoseGrid.tsx`) — a locked slot passes
+// `disabled` plus `lockedReason`, shown as a hover title so the user knows
+// why it can't be selected yet.
 import { POSE_GUIDANCE, type PoseType } from "@/config/poses";
 import type { PoseSlotStatus } from "@/services/captureService";
 
@@ -10,6 +13,7 @@ export interface PoseSlotTileProps {
   status: PoseSlotStatus;
   selected: boolean;
   disabled?: boolean;
+  lockedReason?: string;
   onSelect: (poseType: PoseType) => void;
 }
 
@@ -33,7 +37,14 @@ const STATUS_CLASSES: Record<PoseSlotStatus, string> = {
     "text-danger border-[color-mix(in_srgb,var(--color-danger)_55%,var(--color-mist))] bg-[color-mix(in_srgb,var(--color-danger)_8%,var(--color-canvas))]",
 };
 
-export function PoseSlotTile({ poseType, status, selected, disabled, onSelect }: PoseSlotTileProps) {
+export function PoseSlotTile({
+  poseType,
+  status,
+  selected,
+  disabled,
+  lockedReason,
+  onSelect,
+}: PoseSlotTileProps) {
   const guidance = POSE_GUIDANCE[poseType];
 
   return (
@@ -41,6 +52,7 @@ export function PoseSlotTile({ poseType, status, selected, disabled, onSelect }:
       type="button"
       disabled={disabled}
       aria-pressed={selected}
+      title={disabled ? lockedReason : undefined}
       onClick={() => onSelect(poseType)}
       className={[
         "flex flex-col items-start gap-xs text-left p-md rounded-md border bg-canvas transition cursor-pointer",
@@ -54,7 +66,7 @@ export function PoseSlotTile({ poseType, status, selected, disabled, onSelect }:
       <span
         className={`inline-block px-sm py-[0.15rem] rounded-full border text-[0.7rem] font-mono tracking-[0.04em] uppercase ${STATUS_CLASSES[status]}`}
       >
-        {STATUS_LABEL[status]}
+        {disabled && status === "PENDING" ? "Locked" : STATUS_LABEL[status]}
       </span>
     </button>
   );

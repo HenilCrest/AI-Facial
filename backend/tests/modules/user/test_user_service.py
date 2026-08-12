@@ -43,7 +43,7 @@ class _FakeUserRepository:
 
 def test_sign_up_creates_a_new_account_with_a_hashed_password() -> None:
     repo = _FakeUserRepository()
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
 
     user = service.sign_up("jane@example.com", "correct-horse-battery-staple")
 
@@ -55,7 +55,7 @@ def test_sign_up_creates_a_new_account_with_a_hashed_password() -> None:
 def test_sign_up_rejects_a_duplicate_email_without_creating_a_partial_account() -> None:
     existing = User(id=uuid.uuid4(), email="jane@example.com", password_hash="x")
     repo = _FakeUserRepository(users=[existing])
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
 
     with pytest.raises(ConflictError) as exc_info:
         service.sign_up("jane@example.com", "another-password")
@@ -69,7 +69,7 @@ def test_sign_in_returns_the_user_for_correct_credentials() -> None:
         id=uuid.uuid4(), email="jane@example.com", password_hash=hash_password("correct-password")
     )
     repo = _FakeUserRepository(users=[existing])
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
 
     user = service.sign_in("jane@example.com", "correct-password")
 
@@ -78,7 +78,7 @@ def test_sign_in_returns_the_user_for_correct_credentials() -> None:
 
 def test_sign_in_rejects_an_unknown_email() -> None:
     repo = _FakeUserRepository()
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
 
     with pytest.raises(UnauthorizedError) as exc_info:
         service.sign_in("nobody@example.com", "whatever")
@@ -91,7 +91,7 @@ def test_sign_in_rejects_an_incorrect_password_identically_to_unknown_email() ->
         id=uuid.uuid4(), email="jane@example.com", password_hash=hash_password("correct-password")
     )
     repo = _FakeUserRepository(users=[existing])
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
 
     with pytest.raises(UnauthorizedError) as exc_info:
         service.sign_in("jane@example.com", "wrong-password")
@@ -103,7 +103,7 @@ def test_sign_in_rejects_an_incorrect_password_identically_to_unknown_email() ->
 
 def test_touch_last_seen_writes_when_never_seen_before() -> None:
     repo = _FakeUserRepository()
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
     user = User(id=uuid.uuid4(), email="jane@example.com", password_hash="x")
     assert user.last_seen_at is None
 
@@ -115,7 +115,7 @@ def test_touch_last_seen_writes_when_never_seen_before() -> None:
 
 def test_touch_last_seen_is_debounced_within_the_window() -> None:
     repo = _FakeUserRepository()
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
     user = User(
         id=uuid.uuid4(), email="jane@example.com", password_hash="x", last_seen_at=datetime.now(UTC)
     )
@@ -127,7 +127,7 @@ def test_touch_last_seen_is_debounced_within_the_window() -> None:
 
 def test_touch_last_seen_writes_again_once_the_window_elapses() -> None:
     repo = _FakeUserRepository()
-    service = UserService(repo)
+    service = UserService(repo)  # type: ignore[arg-type]
     user = User(
         id=uuid.uuid4(),
         email="jane@example.com",

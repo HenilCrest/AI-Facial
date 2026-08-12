@@ -1,8 +1,11 @@
 // Seven confirmed Phase 2 pose slots (PHASE2_API_SPEC.md §5; PHASE2_DATABASE.md
 // §2.3's exact enum values — reused verbatim so the frontend needs no
 // translation layer against the API/schema) plus the per-slot guidance copy
-// P2-UI-005 requires. Order here is display order only — capture itself is
-// any-order (P2-UI-001).
+// P2-UI-005 requires. This is also the required capture order (2026-08-11
+// client direction, overriding the previously-confirmed "any order"
+// requirement, P2-UI-001/PHASE2_PRD.md §21.2) — see
+// `CapturePoseGrid.tsx`'s slot-gating logic, which must stay in this exact
+// order to match the backend's own `POSE_TYPES` enforcement.
 
 export const POSE_TYPES = [
   "FRONT_FACE",

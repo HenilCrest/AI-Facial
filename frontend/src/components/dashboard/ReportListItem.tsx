@@ -23,8 +23,15 @@ function formatCreatedAt(createdAt: string): { date: string; time: string } {
 }
 
 export function ReportListItem({ report }: ReportListItemProps) {
-  const { id, is_unlocked: isUnlocked, created_at: createdAt } = report;
+  const {
+    id,
+    is_unlocked: isUnlocked,
+    created_at: createdAt,
+    capture_model: captureModel,
+    subject_name: subjectName,
+  } = report;
   const { date, time } = formatCreatedAt(createdAt);
+  const displayName = subjectName?.trim() || null;
 
   return (
     <li
@@ -53,11 +60,21 @@ export function ReportListItem({ report }: ReportListItemProps) {
         >
           {isUnlocked ? "Unlocked" : "Locked"}
         </span>
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-ink text-lg font-[550] tracking-[-0.015em] leading-tight">
-            {date}
+        {captureModel === "phase2" && (
+          <span
+            className="font-mono text-xs font-medium tracking-[0.06em] uppercase px-sm py-1 rounded-sm text-slate bg-[color-mix(in_srgb,var(--color-slate)_10%,var(--color-canvas))]"
+            title="Seven-pose guided capture"
+          >
+            7-Pose
           </span>
-          <span className="text-sm text-slate tabular-nums">{time}</span>
+        )}
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <span className="text-ink text-lg font-[550] tracking-[-0.015em] leading-tight truncate max-w-full">
+            {displayName ?? date}
+          </span>
+          <span className="text-sm text-slate tabular-nums">
+            {displayName ? `${date} · ${time}` : time}
+          </span>
         </div>
       </div>
       <Link

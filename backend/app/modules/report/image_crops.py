@@ -152,9 +152,7 @@ def _feature_boxes(landmarks: FaceLandmarks) -> dict[str, _Box]:
 
     eye_line_y = (eye_a_outer[1] + eye_b_outer[1]) / 2
     mouth_line_y = (mouth_a[1] + mouth_b[1]) / 2
-    boxes["cheeks"] = _Box(
-        left=face_left, right=face_right, top=eye_line_y, bottom=mouth_line_y
-    )
+    boxes["cheeks"] = _Box(left=face_left, right=face_right, top=eye_line_y, bottom=mouth_line_y)
 
     boxes["skin"] = _Box(
         left=face_left - pad_x,

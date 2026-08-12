@@ -44,10 +44,13 @@ from app.core.security import issue_session_token
 from app.core.storage.factory import get_storage_backend
 from app.db.models.facial_analysis import FacialAnalysis
 from app.db.models.payment import Payment
+from app.db.models.pose_capture_set import PoseCaptureSet
+from app.db.models.pose_image import PoseImage
 from app.db.models.questionnaire_response import QuestionnaireResponse
 from app.db.models.uploaded_image import UploadedImage
 from app.db.models.user import User
 from app.modules.analysis.ai.schema import REQUIRED_FEATURE_KEYS
+from app.modules.analysis.before_after_repository import BeforeAfterAssetRepository
 from app.modules.analysis.repository import FacialAnalysisRepository
 from app.modules.analysis.router import (
     get_analysis_rate_limiter_dependency,
@@ -65,7 +68,10 @@ from app.modules.questionnaire.repository import QuestionnaireRepository
 from app.modules.questionnaire.router import get_questionnaire_service
 from app.modules.questionnaire.router import router as questionnaire_router
 from app.modules.report.repository import ReportFileRepository
-from app.modules.report.router import get_report_service
+from app.modules.report.router import (
+    get_before_after_retry_rate_limiter_dependency,
+    get_report_service,
+)
 from app.modules.report.router import router as report_router
 from app.modules.report.service import ReportService
 from app.modules.report.storage import ReportStorage
@@ -105,6 +111,10 @@ SPEC_ENDPOINTS: list[tuple[str, str]] = [
     ("GET", "/api/v1/reports/{id}/download"),
     ("GET", "/api/v1/reports/{id}/photo"),
     ("GET", "/api/v1/reports/{id}/photo/{feature_key}"),
+    # Reports — Phase 10 Before/After (`PHASE2_API_SPEC.md` §20, verbatim
+    # per Phase 2's own confirmed-endpoint-copying rule).
+    ("GET", "/api/v1/reports/{id}/before-after"),
+    ("POST", "/api/v1/reports/{id}/before-after/{feature}/retry"),
 ]
 
 #: `API_SPEC.md` §8.1-8.15 — each endpoint's documented "HTTP Status Codes".
@@ -124,6 +134,19 @@ SPEC_STATUS_CODES: dict[str, set[int]] = {
     "8.13 GET /reports/{id}/download": {200, 202, 401, 403, 404, 500},
     "8.14 GET /reports/{id}/photo": {200, 401, 403, 404},
     "8.15 GET /reports/{id}/photo/{feature_key}": {200, 401, 403, 404},
+    # `PHASE2_API_SPEC.md` §20.2/§20.3. Both endpoints resolve ownership via
+    # `ReportService._get_owned_analysis_or_404` — the same uniform
+    # anti-enumeration helper every other Report endpoint above uses, which
+    # never distinguishes "someone else's report" from "no such report"
+    # (`API_SPEC.md` §13, `CLAUDE.md` §14 "No existence leakage"). §20.2/
+    # §20.3's own generic "Error Responses: 403, 404" line does not name a
+    # code path producing 403 for either endpoint — both explicitly return
+    # 200 with a locked-shape body for a not-yet-unlocked report (§20.2's
+    # own "Success Response — 200 OK (locked)" example) rather than 403, so
+    # no case exists for it here; a genuine future divergence would be
+    # caught by `TestCaseTableCompleteness`.
+    "20.2 GET /reports/{id}/before-after": {200, 401, 404},
+    "20.3 POST /reports/{id}/before-after/{feature}/retry": {200, 202, 401, 404, 409, 429, 500},
 }
 
 
@@ -212,6 +235,9 @@ def app(db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
         InMemoryRateLimiter(max_requests=1000, window_seconds=60)
     )
     application.dependency_overrides[get_checkout_rate_limiter_dependency] = lambda: (
+        InMemoryRateLimiter(max_requests=1000, window_seconds=60)
+    )
+    application.dependency_overrides[get_before_after_retry_rate_limiter_dependency] = lambda: (
         InMemoryRateLimiter(max_requests=1000, window_seconds=60)
     )
 
@@ -535,6 +561,66 @@ def _checkout_rate_limited(ctx: Ctx) -> Response:
     return client.post("/api/v1/payments/checkout", json=body)
 
 
+def _seed_before_after_analysis(ctx: Ctx, *, status: str) -> tuple[uuid.UUID, str]:
+    """Seed a fresh, unlocked Phase 2 analysis with one `before_after_assets`
+    row already in `status`, for the retry endpoint's status-code cases
+    (`PHASE2_API_SPEC.md` §20.3-§20.4). A dedicated analysis per call, not
+    `ctx.unlocked_analysis_id` (a legacy Phase 1 row with no pose capture
+    set for `before_after_assets.source_pose_image_id` to reference).
+    """
+    capture_set = PoseCaptureSet(user_id=ctx.owner_id)
+    ctx.db.add(capture_set)
+    ctx.db.flush()
+    pose_image = PoseImage(
+        pose_capture_set_id=capture_set.id,
+        pose_type="FRONT_FACE",
+        capture_source="upload",
+        status="VALID",
+        storage_reference="poses/contract-before-after.jpg",
+    )
+    ctx.db.add(pose_image)
+    ctx.db.flush()
+    analysis = FacialAnalysis(
+        user_id=ctx.owner_id,
+        questionnaire_response_id=ctx.response_id,
+        pose_capture_set_id=capture_set.id,
+        schema_version="phase2-v1",
+        status="completed",
+    )
+    analysis.is_unlocked = True
+    analysis.unlocked_at = datetime.now(UTC)
+    ctx.db.add(analysis)
+    ctx.db.flush()
+
+    repository = BeforeAfterAssetRepository(ctx.db)
+    feature = "hair"
+    asset = repository.start_attempt(analysis.id, ctx.owner_id, feature, pose_image.id)
+    if status == "failed":
+        repository.mark_failed(asset, failure_reason="contract-test seed")
+    ctx.db.flush()
+    return analysis.id, feature
+
+
+def _before_after_retry_failed(ctx: Ctx) -> Response:
+    """`202` — a genuine retry from a `failed` attempt (§20.4)."""
+    analysis_id, feature = _seed_before_after_analysis(ctx, status="failed")
+    return ctx.owner.post(f"/api/v1/reports/{analysis_id}/before-after/{feature}/retry")
+
+
+def _before_after_retry_generating(ctx: Ctx) -> Response:
+    """`200` — idempotent no-op against an already-`generating` attempt (§20.3)."""
+    analysis_id, feature = _seed_before_after_analysis(ctx, status="generating")
+    return ctx.owner.post(f"/api/v1/reports/{analysis_id}/before-after/{feature}/retry")
+
+
+def _before_after_retry_rate_limited(ctx: Ctx) -> Response:
+    analysis_id, feature = _seed_before_after_analysis(ctx, status="failed")
+    client = _rate_limited_client(ctx, get_before_after_retry_rate_limiter_dependency)
+    path = f"/api/v1/reports/{analysis_id}/before-after/{feature}/retry"
+    client.post(path)
+    return client.post(path)
+
+
 def _webhook_malformed(ctx: Ctx) -> Response:
     """`400` — the payload does not parse (`API_SPEC.md` §8.9)."""
     from app.modules.payment.webhook_handler import WebhookMalformedPayloadError
@@ -640,8 +726,12 @@ STATUS_CASES: list[tuple[str, int, Callable[[Ctx], Response]]] = [
     (
         "8.4 POST /images/upload",
         201,
+        # _PNG_BYTES is a blank, faceless image — unsuitable here since the
+        # real upload pipeline validates face detection before returning 201.
+        # make_synthetic_face_bytes() encodes as JPEG, so declare it as such.
         lambda c: c.owner.post(
-            "/api/v1/images/upload", files={"file": ("f.png", _PNG_BYTES, "image/png")}
+            "/api/v1/images/upload",
+            files={"file": ("f.jpg", make_synthetic_face_bytes(), "image/jpeg")},
         ),
     ),
     (
@@ -916,6 +1006,51 @@ STATUS_CASES: list[tuple[str, int, Callable[[Ctx], Response]]] = [
         404,
         # An unrecognised feature area, per `report/service.py`.
         lambda c: c.owner.get(f"/api/v1/reports/{c.unlocked_analysis_id}/photo/not_a_feature"),
+    ),
+    # --- 20.2 GET /reports/{id}/before-after ------------------------------
+    (
+        "20.2 GET /reports/{id}/before-after",
+        200,
+        lambda c: c.owner.get(f"/api/v1/reports/{c.unlocked_analysis_id}/before-after"),
+    ),
+    (
+        "20.2 GET /reports/{id}/before-after",
+        401,
+        lambda c: c.unauthenticated.get(f"/api/v1/reports/{c.unlocked_analysis_id}/before-after"),
+    ),
+    (
+        "20.2 GET /reports/{id}/before-after",
+        404,
+        lambda c: c.owner.get(f"/api/v1/reports/{c.missing_id}/before-after"),
+    ),
+    # --- 20.3 POST /reports/{id}/before-after/{feature}/retry -------------
+    ("20.3 POST /reports/{id}/before-after/{feature}/retry", 202, _before_after_retry_failed),
+    ("20.3 POST /reports/{id}/before-after/{feature}/retry", 200, _before_after_retry_generating),
+    (
+        "20.3 POST /reports/{id}/before-after/{feature}/retry",
+        401,
+        lambda c: c.unauthenticated.post(
+            f"/api/v1/reports/{c.unlocked_analysis_id}/before-after/hair/retry"
+        ),
+    ),
+    (
+        "20.3 POST /reports/{id}/before-after/{feature}/retry",
+        404,
+        lambda c: c.owner.post(f"/api/v1/reports/{c.missing_id}/before-after/hair/retry"),
+    ),
+    (
+        "20.3 POST /reports/{id}/before-after/{feature}/retry",
+        409,
+        # No prior attempt at all for this feature — not in `failed` state.
+        lambda c: c.owner.post(f"/api/v1/reports/{c.unlocked_analysis_id}/before-after/hair/retry"),
+    ),
+    ("20.3 POST /reports/{id}/before-after/{feature}/retry", 429, _before_after_retry_rate_limited),
+    (
+        "20.3 POST /reports/{id}/before-after/{feature}/retry",
+        500,
+        lambda c: _with_broken_dependency(c, get_report_service).post(
+            f"/api/v1/reports/{c.unlocked_analysis_id}/before-after/hair/retry"
+        ),
     ),
 ]
 
